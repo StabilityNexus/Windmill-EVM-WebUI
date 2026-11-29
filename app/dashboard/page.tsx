@@ -25,6 +25,8 @@ interface Order {
   tokenInSymbol: string;
   tokenOutSymbol: string;
   amount: number;
+  remaining: string;
+  isPartiallyFilled: boolean;
   startPrice: number;
   currentPrice: number;
   slope: number;
@@ -56,6 +58,15 @@ interface SettledMatch {
   age: string;
   txHash: string;
   keeper: string;
+}
+
+const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true';
+
+function formatUnitsExact(raw: bigint, decimals: number): string {
+  const base = BigInt(10) ** BigInt(decimals);
+  const whole = raw / base;
+  const frac = (raw % base).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : whole.toString();
 }
 
 function getPriceEncodingV2StartOrderId(chainId: number, address: string): number | null {
@@ -283,7 +294,7 @@ export default function DashboardPage() {
   
   // ── Fetch on-chain data ───────────────────────────────────────────
   const fetchOnChainData = useCallback(async () => {
-    if (!isReady || !deploymentId) return;
+    if (!isReady || !chainId || !deploymentId) return;
     const fetchDeploymentId = deploymentId;
     setIsLoadingOnChain(true);
 
@@ -380,6 +391,11 @@ export default function DashboardPage() {
           );
           const amountInRaw = (o as Record<string, unknown>).amountIn ?? (o as unknown[])[6] ?? 0;
           const amt = Number(amountInRaw.toString()) / 10 ** tokenInDecimals;
+          const remainingInBig = BigInt(remainingInRaw.toString());
+          const amountInBig = BigInt(amountInRaw.toString());
+          const remaining = formatUnitsExact(remainingInBig, tokenInDecimals);
+          const isPartiallyFilled =
+            remainingInBig > BigInt(0) && remainingInBig < amountInBig;
           const startPriceRaw = BigInt(
             String((o as Record<string, unknown>).startPrice ?? (o as unknown[])[8] ?? 0)
           );
@@ -411,6 +427,8 @@ export default function DashboardPage() {
             tokenInSymbol: tokenInMeta.symbol,
             tokenOutSymbol: tokenOutMeta.symbol,
             amount: amt,
+            remaining,
+            isPartiallyFilled,
             startPrice: startP,
             currentPrice: startP,
             slope: slopeP,
@@ -724,6 +742,8 @@ export default function DashboardPage() {
   // ── Real On-Chain Match Orders Handler ─────────────────────────────
   const handleExecuteMatch = useCallback(
     async (buyOrderId: number, sellOrderId: number) => {
+      if (IS_STATIC_EXPORT && (!isConnected || !isReady)) return;
+
       const activeDeployment = deploymentIdRef.current;
       const buyOrder = ordersRef.current.find((order) => order.id === buyOrderId);
       const sellOrder = ordersRef.current.find((order) => order.id === sellOrderId);
@@ -750,27 +770,29 @@ export default function DashboardPage() {
       try {
         let matchedSuccess = false;
 
-        // 1. Attempt autonomous keeper backend settlement
-        try {
-          const res = await fetch('/api/keeper', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'match',
-              buyOrderId,
-              sellOrderId,
-              contractAddress,
-              rpcUrl,
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok) {
-            matchedSuccess = true;
-            setTxStatus(`Orders matched automatically on-chain! Tx: ${data.txHash?.slice(0, 10)}...`);
-            await fetchOnChainData();
+        // 1. Attempt autonomous keeper backend settlement when a server is available.
+        if (!IS_STATIC_EXPORT) {
+          try {
+            const res = await fetch('/api/keeper', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'match',
+                buyOrderId,
+                sellOrderId,
+                contractAddress,
+                rpcUrl,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok) {
+              matchedSuccess = true;
+              setTxStatus(`Orders matched automatically on-chain! Tx: ${data.txHash?.slice(0, 10)}...`);
+              await fetchOnChainData();
+            }
+          } catch (backendErr) {
+            console.warn('Keeper API auto-match attempt failed, falling back to wallet:', backendErr);
           }
-        } catch (backendErr) {
-          console.warn('Keeper API auto-match attempt failed, falling back to wallet:', backendErr);
         }
 
         // 2. If backend settlement didn't execute and user wallet is connected, fallback to wallet contract call
@@ -1335,8 +1357,16 @@ export default function DashboardPage() {
                               Maker: {order.maker.slice(0, 6)}...{order.maker.slice(-4)}
                             </span>
                             <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
-                              {order.amount} {order.tokenInSymbol} ➔ {order.tokenOutSymbol}
+                              {order.isPartiallyFilled
+                                ? `${order.remaining} / ${order.amount}`
+                                : order.amount}{' '}
+                              {order.tokenInSymbol} ➔ {order.tokenOutSymbol}
                             </span>
+                            {order.isPartiallyFilled && (
+                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 font-bold uppercase">
+                                Partially Filled
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-col gap-0.5 text-xs text-neutral-500 dark:text-neutral-400 mt-1">
