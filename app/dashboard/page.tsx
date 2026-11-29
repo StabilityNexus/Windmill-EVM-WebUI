@@ -230,7 +230,7 @@ export default function DashboardPage() {
   
   // ── Fetch on-chain data ───────────────────────────────────────────
   const fetchOnChainData = useCallback(async () => {
-    if (!isReady) return;
+    if (!isReady || !chainId) return;
     setIsLoadingOnChain(true);
 
     try {
