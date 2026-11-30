@@ -15,6 +15,8 @@ interface Order {
   tokenInSymbol: string;
   tokenOutSymbol: string;
   amount: number;
+  remaining: string;
+  isPartiallyFilled: boolean;
   startPrice: number;
   currentPrice: number;
   slope: number;
@@ -38,6 +40,8 @@ interface SettledMatch {
   txHash: string;
   keeper: string;
 }
+
+const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true';
 
 function parseRay(raw: unknown): number {
   if (raw === undefined || raw === null || raw === '') return 0;
@@ -69,6 +73,13 @@ function toRayString(val: number): string {
   return (isNeg ? '-' : '') + combined.toString();
 }
 
+function formatUnitsExact(raw: bigint, decimals: number): string {
+  const base = BigInt(10) ** BigInt(decimals);
+  const whole = raw / base;
+  const frac = (raw % base).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return frac ? `${whole}.${frac}` : whole.toString();
+}
+
 function formatPrice(val: number): string {
   if (val === undefined || val === null || isNaN(val)) return '0';
   const rounded = Math.round(val * 1e6) / 1e6;
@@ -77,7 +88,7 @@ function formatPrice(val: number): string {
 
 export default function DashboardPage() {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
-  const { contractAddress, rpcUrl, writeContract, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
 
   // ── Form State ────────────────────────────────────────────────────
   const [orderType, setOrderType] = useState<'Buy' | 'Sell'>('Buy');
@@ -196,8 +207,11 @@ export default function DashboardPage() {
   // Detect Matchable Crossover Pairs on-chain
   const matchablePairs = useMemo(() => {
     const pairs: Array<{ buy: Order; sell: Order }> = [];
-    const activeBuys = allActiveOrders.filter((o) => o.type === 'Buy');
-    const activeSells = allActiveOrders.filter((o) => o.type === 'Sell');
+    // Expired orders stay active on-chain until cancelled, but matchOrders reverts with OrderExpired
+    const now = Math.floor(Date.now() / 1000);
+    const live = allActiveOrders.filter((o) => !o.expiry || o.expiry >= now);
+    const activeBuys = live.filter((o) => o.type === 'Buy');
+    const activeSells = live.filter((o) => o.type === 'Sell');
 
     for (const buy of activeBuys) {
       for (const sell of activeSells) {
@@ -221,7 +235,7 @@ export default function DashboardPage() {
   
   // ── Fetch on-chain data ───────────────────────────────────────────
   const fetchOnChainData = useCallback(async () => {
-    if (!isReady) return;
+    if (!isReady || !chainId) return;
     setIsLoadingOnChain(true);
 
     try {
@@ -239,17 +253,6 @@ export default function DashboardPage() {
 
       // Track inactive order IDs directly from logs
       const inactiveIds = new Set<number>();
-
-      if (matchedLogs.data && Array.isArray(matchedLogs.data)) {
-        matchedLogs.data.forEach((log: unknown) => {
-          const l = log as { args?: Record<string, unknown> | unknown[] };
-          const args = l.args || {};
-          const buyId = Number((args as Record<string, unknown>).buyOrderId ?? (args as unknown[])[0] ?? 0);
-          const sellId = Number((args as Record<string, unknown>).sellOrderId ?? (args as unknown[])[1] ?? 0);
-          if (buyId) inactiveIds.add(buyId);
-          if (sellId) inactiveIds.add(sellId);
-        });
-      }
 
       if (cancelledLogs.data && Array.isArray(cancelledLogs.data)) {
         cancelledLogs.data.forEach((log: unknown) => {
@@ -335,6 +338,10 @@ export default function DashboardPage() {
           const decimals = tokenInMeta?.decimals || (isBuy ? 18 : 6);
           const amountInRaw = (o as Record<string, unknown>).amountIn ?? (o as unknown[])[6] ?? 0;
           const amt = Number(amountInRaw.toString()) / 10 ** decimals;
+          const remainingInBig = BigInt(remainingInRaw.toString());
+          const amountInBig = BigInt(amountInRaw.toString());
+          const remaining = formatUnitsExact(remainingInBig, decimals);
+          const isPartiallyFilled = remainingInBig > BigInt(0) && remainingInBig < amountInBig;
           const startPriceRaw = (o as Record<string, unknown>).startPrice ?? (o as unknown[])[8] ?? 0;
           const startP = parseRay(startPriceRaw);
           const slopeRaw = (o as Record<string, unknown>).slope ?? (o as unknown[])[9] ?? 0;
@@ -355,6 +362,8 @@ export default function DashboardPage() {
             tokenInSymbol: tokenInMeta?.symbol || (isBuy ? 'WETH' : 'USDC'),
             tokenOutSymbol: tokenOutMeta?.symbol || (isBuy ? 'USDC' : 'WETH'),
             amount: amt > 0 ? amt : isBuy ? 1 : 3000,
+            remaining,
+            isPartiallyFilled,
             startPrice: startP,
             currentPrice: startP,
             slope: slopeP,
@@ -469,13 +478,19 @@ export default function DashboardPage() {
             setTxStatus('Requesting ERC-20 approval...');
             const maxApproval = '0x' + 'f'.repeat(64);
             const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval);
-            if (approveResult.error) {
-              setTxStatus(`Approval error: ${approveResult.error}`);
+            if (approveResult.error || !approveResult.txHash) {
+              setTxStatus(`Approval error: ${approveResult.error ?? 'No transaction hash returned'}`);
+              setIsSubmitting(false);
+              return;
+            }
+            setTxStatus('Waiting for approval to be confirmed on-chain...');
+            const approval = await waitForReceipt(approveResult.txHash);
+            if (approval.status !== 'success') {
+              setTxStatus(`Approval not confirmed: ${approval.error}`);
               setIsSubmitting(false);
               return;
             }
             setTxStatus('Approval confirmed. Submitting order...');
-            await new Promise((r) => setTimeout(r, 2000));
           }
 
           setTxStatus('Submitting order to Windmill Exchange contract...');
@@ -491,13 +506,21 @@ export default function DashboardPage() {
             orderType === 'Buy',
           ]);
 
-          if (error) {
-            setTxStatus(`Transaction error: ${error}`);
+          if (error || !txHash) {
+            setTxStatus(`Transaction error: ${error ?? 'No transaction hash returned'}`);
             setIsSubmitting(false);
             return;
           }
 
-          setTxStatus(`Order deployed on-chain! Tx: ${txHash?.slice(0, 10)}...`);
+          setTxStatus(`Order submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
+          const confirmation = await waitForReceipt(txHash);
+          if (confirmation.status !== 'success') {
+            setTxStatus(`Order not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
+            setIsSubmitting(false);
+            return;
+          }
+
+          setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
           setAmount(1);
           fetchOnChainData();
@@ -548,6 +571,8 @@ export default function DashboardPage() {
   // ── Real On-Chain Match Orders Handler ─────────────────────────────
   const handleExecuteMatch = useCallback(
     async (buyOrderId: number, sellOrderId: number) => {
+      if (IS_STATIC_EXPORT && (!isConnected || !isReady)) return;
+
       const pairKey = `${buyOrderId}-${sellOrderId}`;
       if (inFlightMatchesRef.current.has(pairKey)) return;
 
@@ -559,27 +584,29 @@ export default function DashboardPage() {
       try {
         let matchedSuccess = false;
 
-        // 1. Attempt autonomous keeper backend settlement
-        try {
-          const res = await fetch('/api/keeper', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: 'match',
-              buyOrderId,
-              sellOrderId,
-              contractAddress,
-              rpcUrl,
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok) {
-            matchedSuccess = true;
-            setTxStatus(`Orders matched automatically on-chain! Tx: ${data.txHash?.slice(0, 10)}...`);
-            await fetchOnChainData();
+        // 1. Attempt autonomous keeper backend settlement when a server is available.
+        if (!IS_STATIC_EXPORT) {
+          try {
+            const res = await fetch('/api/keeper', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'match',
+                buyOrderId,
+                sellOrderId,
+                contractAddress,
+                rpcUrl,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok) {
+              matchedSuccess = true;
+              setTxStatus(`Orders matched automatically on-chain! Tx: ${data.txHash?.slice(0, 10)}...`);
+              await fetchOnChainData();
+            }
+          } catch (backendErr) {
+            console.warn('Keeper API auto-match attempt failed, falling back to wallet:', backendErr);
           }
-        } catch (backendErr) {
-          console.warn('Keeper API auto-match attempt failed, falling back to wallet:', backendErr);
         }
 
         // 2. If backend settlement didn't execute and user wallet is connected, fallback to wallet contract call
@@ -1126,8 +1153,16 @@ export default function DashboardPage() {
                               Maker: {order.maker.slice(0, 6)}...{order.maker.slice(-4)}
                             </span>
                             <span className="text-xs font-bold text-neutral-800 dark:text-neutral-200">
-                              {order.amount} {order.tokenInSymbol} ➔ {order.tokenOutSymbol}
+                              {order.isPartiallyFilled
+                                ? `${order.remaining} / ${order.amount}`
+                                : order.amount}{' '}
+                              {order.tokenInSymbol} ➔ {order.tokenOutSymbol}
                             </span>
+                            {order.isPartiallyFilled && (
+                              <span className="text-[9px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 font-bold uppercase">
+                                Partially Filled
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex flex-col gap-0.5 text-xs text-neutral-500 dark:text-neutral-400 mt-1">
