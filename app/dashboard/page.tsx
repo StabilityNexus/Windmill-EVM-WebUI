@@ -86,6 +86,23 @@ function formatPrice(val: number): string {
   return rounded.toString();
 }
 
+// Single source of truth for the dynamic curve price, so the 1s ticker and the
+// periodic on-chain refetch always agree on the displayed value.
+function computeDynamicPrice(
+  order: Pick<Order, 'startPrice' | 'slope' | 'minPrice' | 'maxPrice' | 'createdAt'>,
+  now: number = Date.now()
+): number {
+  const { startPrice, slope, minPrice, maxPrice, createdAt } = order;
+  if (Math.abs(slope) < 1e-9) return startPrice;
+
+  // Clamp negative elapsed time (clock skew right after order creation).
+  const deltaT = Math.max(0, (now - createdAt) / 1000);
+  let calculated = startPrice + slope * deltaT;
+  if (minPrice > 0) calculated = Math.max(minPrice, calculated);
+  if (maxPrice > 0) calculated = Math.min(maxPrice, calculated);
+  return Math.max(0.01, Math.round(calculated * 1e4) / 1e4);
+}
+
 export default function DashboardPage() {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
   const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
@@ -353,8 +370,9 @@ export default function DashboardPage() {
           const createdAtRaw = (o as Record<string, unknown>).createdAt ?? (o as unknown[])[12] ?? 0;
           const expiryRaw = (o as Record<string, unknown>).expiry ?? (o as unknown[])[13] ?? 0;
           const makerRaw = (o as Record<string, unknown>).maker ?? (o as unknown[])[1] ?? '';
+          const createdAtSec = Number(createdAtRaw.toString());
 
-          fetchedOrders.push({
+          const order: Order = {
             id,
             type: isBuy ? 'Buy' : 'Sell',
             tokenIn: tokenInAddr,
@@ -370,14 +388,28 @@ export default function DashboardPage() {
             minPrice: minP,
             maxPrice: maxP,
             expiry: Number(expiryRaw.toString()),
-            createdAt: Number(createdAtRaw.toString() || Date.now() / 1000) * 1000,
+            // 0 means "unknown" here; resolved against the previous snapshot below.
+            createdAt: createdAtSec > 0 ? createdAtSec * 1000 : 0,
             active: isActive,
             maker: String(makerRaw),
             onChain: true,
-          });
+          };
+
+          fetchedOrders.push(order);
         });
 
-        setOrders(fetchedOrders);
+        // Merge with the previous snapshot so a refresh never resets the
+        // displayed price back to startPrice, and so a transiently missing
+        // createdAt cannot restart the curve.
+        setOrders((prevOrders) => {
+          const prevById = new Map(prevOrders.map((o) => [o.id, o]));
+          return fetchedOrders.map((order) => {
+            const prev = prevById.get(order.id);
+            const createdAt = order.createdAt > 0 ? order.createdAt : prev?.createdAt ?? Date.now();
+            const withCreatedAt: Order = { ...order, createdAt };
+            return { ...withCreatedAt, currentPrice: computeDynamicPrice(withCreatedAt) };
+          });
+        });
       }
     } catch (err) {
       console.error('Error fetching on-chain data:', err);
@@ -398,17 +430,7 @@ export default function DashboardPage() {
       setOrders((prevOrders) =>
         prevOrders.map((ord) => {
           if (!ord.active) return ord;
-          if (Math.abs(ord.slope) < 1e-9) {
-            if (ord.currentPrice !== ord.startPrice) {
-              return { ...ord, currentPrice: ord.startPrice };
-            }
-            return ord;
-          }
-          const deltaT = (Date.now() - ord.createdAt) / 1000;
-          let calculated = ord.startPrice + ord.slope * deltaT;
-          if (ord.minPrice > 0) calculated = Math.max(ord.minPrice, calculated);
-          if (ord.maxPrice > 0) calculated = Math.min(ord.maxPrice, calculated);
-          const currentPrice = Math.max(0.01, Math.round(calculated * 1e4) / 1e4);
+          const currentPrice = computeDynamicPrice(ord);
           if (ord.currentPrice === currentPrice) return ord;
           return { ...ord, currentPrice };
         })
