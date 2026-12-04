@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWallet } from '@/context/WalletContext';
 import { WINDMILL_EXCHANGE_ABI, ERC20_ABI, SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } from '@/lib/contractConfig';
 
@@ -19,6 +19,8 @@ interface ContractCallResult {
  */
 export function useContract() {
   const { fullAddress, chainId, provider, isConnected } = useWallet();
+  const sessionRef = useRef({ provider, fullAddress, isConnected, chainId });
+  sessionRef.current = { provider, fullAddress, isConnected, chainId };
 
   // If wallet is connected, use wallet's chainId;
   // Otherwise find the first configured chain with a contract address, or fall back to DEFAULT_CHAIN_ID
@@ -95,7 +97,13 @@ export function useContract() {
       args: unknown[] = [],
       value?: string
     ): Promise<{ txHash: string | null; error: string | null }> => {
-      if (!provider || !fullAddress || !contractAddress) {
+      const session = sessionRef.current;
+      const activeChainId = session.chainId;
+      const activeContractAddress = activeChainId
+        ? SUPPORTED_CHAINS[activeChainId]?.contractAddress || null
+        : null;
+
+      if (!session.isConnected || !session.provider || !session.fullAddress || !activeContractAddress) {
         return { txHash: null, error: 'Wallet not connected or no contract address' };
       }
 
@@ -105,15 +113,15 @@ export function useContract() {
         const calldata = iface.encodeFunctionData(method, args as never[]);
 
         const txParams: Record<string, string> = {
-          from: fullAddress,
-          to: contractAddress,
+          from: session.fullAddress,
+          to: activeContractAddress,
           data: calldata,
         };
         if (value) {
           txParams.value = value;
         }
 
-        const txHash = (await provider.request({
+        const txHash = (await session.provider.request({
           method: 'eth_sendTransaction',
           params: [txParams],
         })) as string;
@@ -123,7 +131,7 @@ export function useContract() {
         return { txHash: null, error: (err as Error).message };
       }
     },
-    [provider, fullAddress, contractAddress]
+    []
   );
 
   const waitForReceipt = useCallback(
@@ -131,14 +139,15 @@ export function useContract() {
       txHash: string,
       { timeoutMs = 180_000, pollMs = 1_500 }: { timeoutMs?: number; pollMs?: number } = {}
     ): Promise<{ status: 'success' | 'reverted' | 'timeout' | 'error'; error: string | null }> => {
-      if (!provider) {
+      const receiptProvider = sessionRef.current.provider;
+      if (!receiptProvider) {
         return { status: 'error', error: 'Wallet not connected' };
       }
 
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         try {
-          const receipt = (await provider.request({
+          const receipt = (await receiptProvider.request({
             method: 'eth_getTransactionReceipt',
             params: [txHash],
           })) as { status?: string } | null;
@@ -154,7 +163,7 @@ export function useContract() {
 
       return { status: 'timeout', error: 'Timed out waiting for transaction confirmation' };
     },
-    [provider]
+    []
   );
 
   // ── Read ERC20 ────────────────────────────────────────────────────
@@ -207,7 +216,8 @@ export function useContract() {
       spender: string,
       amount: string
     ): Promise<{ txHash: string | null; error: string | null }> => {
-      if (!provider || !fullAddress) {
+      const session = sessionRef.current;
+      if (!session.isConnected || !session.provider || !session.fullAddress) {
         return { txHash: null, error: 'Wallet not connected' };
       }
 
@@ -216,9 +226,9 @@ export function useContract() {
         const iface = new Interface(ERC20_ABI);
         const calldata = iface.encodeFunctionData('approve', [spender, amount]);
 
-        const txHash = (await provider.request({
+        const txHash = (await session.provider.request({
           method: 'eth_sendTransaction',
-          params: [{ from: fullAddress, to: tokenAddress, data: calldata }],
+          params: [{ from: session.fullAddress, to: tokenAddress, data: calldata }],
         })) as string;
 
         return { txHash, error: null };
@@ -226,7 +236,7 @@ export function useContract() {
         return { txHash: null, error: (err as Error).message };
       }
     },
-    [provider, fullAddress]
+    []
   );
 
   const fetchEvents = useCallback(
