@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
+import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
 import WalletModal from '@/components/wallet/WalletModal';
 import { Zap, X, ExternalLink, RefreshCw, Layers, CheckCircle2 } from 'lucide-react';
@@ -40,8 +41,6 @@ interface SettledMatch {
   txHash: string;
   keeper: string;
 }
-
-const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true';
 
 function parseRay(raw: unknown): number {
   if (raw === undefined || raw === null || raw === '') return 0;
@@ -106,6 +105,7 @@ function computeDynamicPrice(
 export default function DashboardPage() {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
   const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const keeperApiAvailable = useKeeperApiAvailable();
 
   // ── Form State ────────────────────────────────────────────────────
   const [orderType, setOrderType] = useState<'Buy' | 'Sell'>('Buy');
@@ -619,7 +619,7 @@ export default function DashboardPage() {
   // ── Real On-Chain Match Orders Handler ─────────────────────────────
   const handleExecuteMatch = useCallback(
     async (buyOrderId: number, sellOrderId: number) => {
-      if (IS_STATIC_EXPORT && (!isConnected || !isReady)) return;
+      if (keeperApiAvailable !== true && (!isConnected || !isReady)) return;
 
       const pairKey = `${buyOrderId}-${sellOrderId}`;
       if (inFlightMatchesRef.current.has(pairKey)) return;
@@ -633,7 +633,7 @@ export default function DashboardPage() {
         let matchedSuccess = false;
 
         // 1. Attempt autonomous keeper backend settlement when a server is available.
-        if (!IS_STATIC_EXPORT) {
+        if (keeperApiAvailable === true) {
           try {
             const res = await fetch('/api/keeper', {
               method: 'POST',
@@ -690,7 +690,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, writeContract, waitForReceipt, fetchOnChainData]
+    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──
