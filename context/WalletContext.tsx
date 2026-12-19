@@ -11,7 +11,23 @@ interface EthereumProvider {
   isMetaMask?: boolean;
 }
 
+// ─── EIP-6963 Multi-provider discovery ──────────────────────────────
+interface EIP6963ProviderInfo {
+  uuid: string;
+  name: string;
+  icon: string;
+  rdns: string;
+}
+
+interface EIP6963ProviderDetail {
+  info: EIP6963ProviderInfo;
+  provider: EthereumProvider;
+}
+
 declare global {
+  interface WindowEventMap {
+    'eip6963:announceProvider': CustomEvent<EIP6963ProviderDetail>;
+  }
   interface Window {
     ethereum?: EthereumProvider;
   }
@@ -31,6 +47,9 @@ interface WalletContextType {
   hasWallet: boolean;
   walletError: string | null;
 
+  // EIP-6963 discovered wallets (each with its own EIP-1193 provider)
+  discoveredWallets: EIP6963ProviderDetail[];
+
   // Actions
   setWalletModalOpen: (open: boolean) => void;
   connectWallet: (walletName: string) => Promise<void>;
@@ -39,7 +58,7 @@ interface WalletContextType {
   switchNetwork: (networkName: string) => void;
   switchChain: (chainId: number) => Promise<void>;
 
-  // Web3 provider
+  // Web3 provider (the one currently connected)
   provider: EthereumProvider | null;
 }
 
@@ -77,6 +96,20 @@ function getWalletErrorMessage(err: unknown): string {
   return 'Connection failed. Please try again.';
 }
 
+// Match a modal option (e.g. "MetaMask", "Coinbase Wallet") to an
+// EIP-6963 announced wallet by display name or rdns.
+function findDiscoveredWallet(
+  wallets: EIP6963ProviderDetail[],
+  walletName: string
+): EIP6963ProviderDetail | undefined {
+  const target = walletName.trim().toLowerCase();
+  return wallets.find((w) => {
+    const name = w.info.name.toLowerCase();
+    const rdns = w.info.rdns.toLowerCase();
+    return name === target || rdns === target || rdns.includes(target) || target.includes(rdns);
+  });
+}
+
 // ─── Provider Component ─────────────────────────────────────────────
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [isConnected, setIsConnected] = useState(false);
@@ -87,11 +120,34 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [hasWallet, setHasWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
+  const [discoveredWallets, setDiscoveredWallets] = useState<EIP6963ProviderDetail[]>([]);
+  const [connectedProvider, setConnectedProvider] = useState<EthereumProvider | null>(null);
 
   const address = fullAddress ? shortenAddress(fullAddress) : null;
   const network = chainId ? chainIdToNetworkName(chainId) : 'Ethereum';
 
-  // ── Check for injected wallet on mount ────────────────────────────
+  // ── EIP-6963 discovery: ask wallets to announce themselves ────────
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const onAnnounce = (event: CustomEvent<EIP6963ProviderDetail>) => {
+      const { info, provider } = event.detail;
+      setDiscoveredWallets((prev) => {
+        if (prev.some((w) => w.info.uuid === info.uuid)) return prev;
+        return [...prev, { info, provider }];
+      });
+      setHasWallet(true);
+    };
+
+    window.addEventListener('eip6963:announceProvider', onAnnounce);
+    // Let installed wallets announce before we decide hasWallet
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+
+    return () => window.removeEventListener('eip6963:announceProvider', onAnnounce);
+  }, []);
+
+  // ── Check for injected wallet on mount (fallback for wallets that
+  //    do not implement EIP-6963) ────────────────────────────────────
   useEffect(() => {
     const checkWallet = async () => {
       const eth = window.ethereum;
@@ -107,6 +163,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         if (accounts.length > 0) {
           setFullAddress(accounts[0]);
           setIsConnected(true);
+          setConnectedProvider(eth);
 
           const chainHex = (await eth.request({ method: 'eth_chainId' })) as string;
           setChainId(parseInt(chainHex, 16));
@@ -121,9 +178,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timeout);
   }, []);
 
-  // ── Listen for account/chain changes ──────────────────────────────
+  // ── Listen for account/chain changes on the connected provider ────
   useEffect(() => {
-    const eth = window.ethereum;
+    const eth = connectedProvider ?? window.ethereum;
     if (!eth) return;
 
     const handleAccountsChanged = (accounts: unknown) => {
@@ -150,47 +207,55 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       eth.removeListener('accountsChanged', handleAccountsChanged);
       eth.removeListener('chainChanged', handleChainChanged);
     };
-  }, []);
+  }, [connectedProvider]);
 
   // ── Connect Wallet ────────────────────────────────────────────────
-  const connectWallet = useCallback(async (walletName: string) => {
-    const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
+  const connectWallet = useCallback(
+    async (walletName: string) => {
+      setWalletError(null);
 
-    setWalletError(null);
+      // Route to the wallet's own EIP-6963 provider when it announced
+      // itself; fall back to the shared window.ethereum injection
+      // (single-wallet users, wallets without EIP-6963 support).
+      const discovered = findDiscoveredWallet(discoveredWallets, walletName);
+      const eth = discovered?.provider ?? (typeof window !== 'undefined' ? window.ethereum : undefined);
 
-    if (!eth) {
-      setWalletError(
-        'No Web3 provider found. Please install a Web3 wallet extension (such as MetaMask, Rabby, or Coinbase Wallet) to connect.'
-      );
-      setIsConnecting(false);
-      setConnectingWallet(null);
-      return;
-    }
-
-    setIsConnecting(true);
-    setConnectingWallet(walletName);
-
-    try {
-      const accounts = (await eth.request({
-        method: 'eth_requestAccounts',
-      })) as string[];
-
-      if (accounts.length > 0) {
-        setFullAddress(accounts[0]);
-        setIsConnected(true);
-
-        const chainHex = (await eth.request({ method: 'eth_chainId' })) as string;
-        setChainId(parseInt(chainHex, 16));
+      if (!eth) {
+        setWalletError(
+          'No Web3 provider found. Please install a Web3 wallet extension (such as MetaMask, Rabby, or Coinbase Wallet) to connect.'
+        );
+        setIsConnecting(false);
+        setConnectingWallet(null);
+        return;
       }
 
-      setWalletModalOpen(false);
-    } catch (err) {
-      setWalletError(getWalletErrorMessage(err));
-    } finally {
-      setIsConnecting(false);
-      setConnectingWallet(null);
-    }
-  }, []);
+      setIsConnecting(true);
+      setConnectingWallet(walletName);
+
+      try {
+        const accounts = (await eth.request({
+          method: 'eth_requestAccounts',
+        })) as string[];
+
+        if (accounts.length > 0) {
+          setFullAddress(accounts[0]);
+          setIsConnected(true);
+          setConnectedProvider(eth);
+
+          const chainHex = (await eth.request({ method: 'eth_chainId' })) as string;
+          setChainId(parseInt(chainHex, 16));
+        }
+
+        setWalletModalOpen(false);
+      } catch (err) {
+        setWalletError(getWalletErrorMessage(err));
+      } finally {
+        setIsConnecting(false);
+        setConnectingWallet(null);
+      }
+    },
+    [discoveredWallets]
+  );
 
   const clearWalletError = useCallback(() => {
     setWalletError(null);
@@ -201,6 +266,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setIsConnected(false);
     setFullAddress(null);
     setChainId(null);
+    setConnectedProvider(null);
   }, []);
 
   // ── Switch Network (by name — for navbar dropdown) ────────────────
@@ -214,7 +280,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   // ── Switch Chain (by chainId) ─────────────────────────────────────
   const switchChainInternal = async (targetChainId: number) => {
-    const eth = window.ethereum;
+    const eth = connectedProvider ?? window.ethereum;
     if (!eth) {
       setChainId(targetChainId);
       return;
@@ -277,13 +343,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           walletModalOpen,
           hasWallet,
           walletError,
+          discoveredWallets,
           setWalletModalOpen,
           connectWallet,
           disconnectWallet,
           clearWalletError,
           switchNetwork,
           switchChain,
-          provider: typeof window !== 'undefined' ? window.ethereum ?? null : null,
+          provider: connectedProvider ?? (typeof window !== 'undefined' ? window.ethereum ?? null : null),
         }),
         [
           isConnected,
@@ -296,11 +363,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           walletModalOpen,
           hasWallet,
           walletError,
+          discoveredWallets,
           connectWallet,
           disconnectWallet,
           clearWalletError,
           switchNetwork,
           switchChain,
+          connectedProvider,
         ]
       )}
     >
