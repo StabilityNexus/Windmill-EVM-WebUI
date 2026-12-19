@@ -615,11 +615,17 @@ export default function DashboardPage() {
             const deadline = Math.floor(Date.now() / 1000) + 3600;
             const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline]);
 
-            if (error) {
-              setTxStatus(`Match transaction error: ${error}`);
+            if (error || !txHash) {
+              setTxStatus(`Match transaction error: ${error ?? 'No transaction hash returned'}`);
             } else {
-              matchedSuccess = true;
-              setTxStatus(`Orders matched on-chain! Tx: ${txHash?.slice(0, 10)}... (0.1% keeper fee earned)`);
+              setTxStatus(`Match submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
+              const confirmation = await waitForReceipt(txHash);
+              if (confirmation.status === 'success') {
+                matchedSuccess = true;
+                setTxStatus(`Orders matched on-chain! Tx: ${txHash.slice(0, 10)}... (0.1% keeper fee earned)`);
+              } else {
+                setTxStatus(`Match not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
+              }
               await fetchOnChainData();
             }
           } catch (walletErr) {
@@ -636,7 +642,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, writeContract, fetchOnChainData]
+    [contractAddress, rpcUrl, isConnected, isReady, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──
