@@ -114,16 +114,16 @@ export default function DocsPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="border border-neutral-100 dark:border-neutral-800 rounded-xl p-4">
-                  <h4 className="text-sm font-bold text-black dark:text-white mb-1">Buy Orders (Negative Slope)</h4>
+                  <h4 className="text-sm font-bold text-black dark:text-white mb-1">Buy Orders (Positive Slope)</h4>
                   <p className="text-xs text-muted-foreground">
-                    Buyer&apos;s willingness to pay <em>decreases</em> over time. The price slides downward along the curve
+                    Buyer&apos;s willingness to pay <em>increases</em> over time. The bid climbs upward along the curve
                     until it meets a compatible sell order or expires.
                   </p>
                 </div>
                 <div className="border border-neutral-100 dark:border-neutral-800 rounded-xl p-4">
-                  <h4 className="text-sm font-bold text-black dark:text-white mb-1">Sell Orders (Positive Slope)</h4>
+                  <h4 className="text-sm font-bold text-black dark:text-white mb-1">Sell Orders (Negative Slope)</h4>
                   <p className="text-xs text-muted-foreground">
-                    Seller&apos;s asking price <em>increases</em> over time. This creates natural price convergence where
+                    Seller&apos;s asking price <em>decreases</em> over time. This creates natural price convergence where
                     buy and sell curves eventually intersect.
                   </p>
                 </div>
