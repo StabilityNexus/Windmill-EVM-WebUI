@@ -318,19 +318,10 @@ export default function DashboardPage() {
       if (totalResult.data !== null) setTotalOrders(totalCount);
       if (pausedResult.data !== null) setIsPaused(Boolean(pausedResult.data));
 
-      // Track inactive order IDs directly from logs
+      // Track inactive order IDs from terminal events only. OrderMatched can
+      // leave a partially filled side active, so the on-chain flag and
+      // remainingIn below remain the source of truth for active orders.
       const inactiveIds = new Set<number>();
-
-      if (matchedLogs.data && Array.isArray(matchedLogs.data)) {
-        matchedLogs.data.forEach((log: unknown) => {
-          const l = log as { args?: Record<string, unknown> | unknown[] };
-          const args = l.args || {};
-          const buyId = Number((args as Record<string, unknown>).buyOrderId ?? (args as unknown[])[0] ?? 0);
-          const sellId = Number((args as Record<string, unknown>).sellOrderId ?? (args as unknown[])[1] ?? 0);
-          if (buyId) inactiveIds.add(buyId);
-          if (sellId) inactiveIds.add(sellId);
-        });
-      }
 
       if (cancelledLogs.data && Array.isArray(cancelledLogs.data)) {
         cancelledLogs.data.forEach((log: unknown) => {
