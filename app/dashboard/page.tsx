@@ -152,6 +152,8 @@ export default function DashboardPage() {
   ordersRef.current = orders;
   const deploymentIdRef = useRef<string | null>(deploymentId);
   deploymentIdRef.current = deploymentId;
+  const [cancellingOrderIds, setCancellingOrderIds] = useState<Set<number>>(new Set());
+  const cancellingOrderIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     setOrders([]);
@@ -418,8 +420,9 @@ export default function DashboardPage() {
           const priceEncodingSafe =
             baseDecimals === quoteDecimals ||
             (priceEncodingStartOrderId !== null && id >= priceEncodingStartOrderId);
+          const createdAtSec = Number(createdAtRaw.toString());
 
-          fetchedOrders.push({
+          const order: Order = {
             id,
             type: isBuy ? 'Buy' : 'Sell',
             tokenIn: tokenInAddr,
@@ -443,17 +446,48 @@ export default function DashboardPage() {
             quoteDecimals,
             priceEncodingSafe,
             expiry: Number(expiryRaw.toString()),
-            createdAt: Number(createdAtRaw.toString() || Date.now() / 1000) * 1000,
+            // 0 means "unknown" here; resolved against the previous snapshot below.
+            createdAt: createdAtSec > 0 ? createdAtSec * 1000 : 0,
             active: isActive,
             maker: String(makerRaw),
             onChain: true,
             deploymentId: fetchDeploymentId,
-          });
-        });
+          };
 
+          fetchedOrders.push(order);
+        });
       }
       if (deploymentIdRef.current !== fetchDeploymentId) return;
-      setOrders(fetchedOrders);
+      // Merge with the previous snapshot so a refresh never resets the
+      // displayed price back to startPrice, and so a transiently missing
+      // createdAt cannot restart the curve.
+      setOrders((prevOrders) => {
+        const prevById = new Map(prevOrders.map((o) => [o.id, o]));
+        return fetchedOrders.map((order) => {
+          const prev = prevById.get(order.id);
+          const createdAt = order.createdAt > 0 ? order.createdAt : prev?.createdAt ?? Date.now();
+          const withCreatedAt: Order = { ...order, createdAt };
+          const elapsedSeconds = BigInt(
+            Math.max(0, Math.floor((Date.now() - withCreatedAt.createdAt) / 1000))
+          );
+          const currentPriceRaw = currentPriceRay(
+            withCreatedAt.startPriceRaw,
+            withCreatedAt.slopeRaw,
+            withCreatedAt.minPriceRaw,
+            withCreatedAt.maxPriceRaw,
+            elapsedSeconds
+          );
+          return {
+            ...withCreatedAt,
+            currentPriceRaw,
+            currentPrice: priceFromRay(
+              currentPriceRaw,
+              withCreatedAt.baseDecimals,
+              withCreatedAt.quoteDecimals
+            ),
+          };
+        });
+      });
 
       // Decode matches only after loading their buy-order token metadata.
       const ordersById = new Map(fetchedOrders.map((order) => [order.id, order]));
@@ -712,18 +746,42 @@ export default function DashboardPage() {
   // ── Cancel Order Handler ──────────────────────────────────────────
   const handleCancelOrder = useCallback(
     async (orderId: number) => {
-      if (!isReady) return;
+      if (!isReady || cancellingOrderIdsRef.current.has(orderId)) return;
+
+      cancellingOrderIdsRef.current.add(orderId);
+      setCancellingOrderIds((prev) => new Set(prev).add(orderId));
       setTxStatus(`Cancelling Order #${orderId} on-chain...`);
-      const { txHash, error } = await writeContract('cancelOrder', [orderId]);
-      if (error) {
-        setTxStatus(`Cancel failed: ${error}`);
-      } else {
-        setTxStatus(`Order #${orderId} cancelled. Tx: ${txHash?.slice(0, 10)}...`);
-        fetchOnChainData();
+
+      try {
+        const { txHash, error } = await writeContract('cancelOrder', [orderId]);
+        if (error || !txHash) {
+          setTxStatus(`Cancel failed: ${error ?? 'No transaction hash returned'}`);
+          return;
+        }
+
+        setTxStatus(`Cancel submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
+        const confirmation = await waitForReceipt(txHash);
+        if (confirmation.status !== 'success') {
+          setTxStatus(`Cancel not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
+          return;
+        }
+
+        setTxStatus(`Order #${orderId} cancelled. Tx: ${txHash.slice(0, 10)}...`);
+        await fetchOnChainData();
+        fetchTokenInBalance();
+      } catch (err) {
+        setTxStatus(`Cancel failed: ${(err as Error).message}`);
+      } finally {
+        cancellingOrderIdsRef.current.delete(orderId);
+        setCancellingOrderIds((prev) => {
+          const next = new Set(prev);
+          next.delete(orderId);
+          return next;
+        });
+        setTimeout(() => setTxStatus(null), 5000);
       }
-      setTimeout(() => setTxStatus(null), 5000);
     },
-    [isReady, writeContract, fetchOnChainData]
+    [isReady, writeContract, waitForReceipt, fetchOnChainData, fetchTokenInBalance]
   );
 
   // ── Clean up inactive orders from in-flight matching ref ──────────
@@ -801,11 +859,17 @@ export default function DashboardPage() {
             const deadline = Math.floor(Date.now() / 1000) + 3600;
             const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline]);
 
-            if (error) {
-              setTxStatus(`Match transaction error: ${error}`);
+            if (error || !txHash) {
+              setTxStatus(`Match transaction error: ${error ?? 'No transaction hash returned'}`);
             } else {
-              matchedSuccess = true;
-              setTxStatus(`Orders matched on-chain! Tx: ${txHash?.slice(0, 10)}... (0.1% keeper fee earned)`);
+              setTxStatus(`Match submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
+              const confirmation = await waitForReceipt(txHash);
+              if (confirmation.status === 'success') {
+                matchedSuccess = true;
+                setTxStatus(`Orders matched on-chain! Tx: ${txHash.slice(0, 10)}... (0.1% keeper fee earned)`);
+              } else {
+                setTxStatus(`Match not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
+              }
               await fetchOnChainData();
             }
           } catch (walletErr) {
@@ -822,7 +886,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, writeContract, fetchOnChainData]
+    [contractAddress, rpcUrl, isConnected, isReady, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──
@@ -1403,10 +1467,19 @@ export default function DashboardPage() {
                             <button
                               type="button"
                               onClick={() => handleCancelOrder(order.id)}
-                              disabled={isSubmitting}
+                              disabled={isSubmitting || cancellingOrderIds.has(order.id)}
                               className="rounded-full border border-red-200 dark:border-red-800/80 bg-white dark:bg-neutral-800 px-3.5 py-1.5 text-[10px] font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0 disabled:opacity-40 cursor-pointer flex items-center gap-1"
                             >
-                              Cancel <X className="w-3 h-3" />
+                              {cancellingOrderIds.has(order.id) ? (
+                                <>
+                                  <RefreshCw className="w-3 h-3 animate-spin" />
+                                  Cancelling...
+                                </>
+                              ) : (
+                                <>
+                                  Cancel <X className="w-3 h-3" />
+                                </>
+                              )}
                             </button>
                           )}
                         </div>

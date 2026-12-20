@@ -180,6 +180,7 @@ export default function WalletModal() {
     By connecting, you agree to our{' '}
     <Link
       href="/terms"
+      onClick={() => setWalletModalOpen(false)}
       className="underline underline-offset-2 hover:text-neutral-600 dark:hover:text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
     >
       Terms of Service
@@ -187,6 +188,7 @@ export default function WalletModal() {
     {' '}&amp;{' '}
     <Link
       href="/privacy"
+      onClick={() => setWalletModalOpen(false)}
       className="underline underline-offset-2 hover:text-neutral-600 dark:hover:text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
     >
       Privacy Policy

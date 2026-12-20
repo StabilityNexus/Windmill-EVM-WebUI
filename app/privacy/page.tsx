@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import WalletModal from '@/components/wallet/WalletModal';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy | Windmill Exchange',
@@ -9,6 +10,8 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <main className="w-full min-h-screen bg-background text-foreground pt-28 pb-20 px-6 md:px-12 transition-colors duration-300">
+      <WalletModal />
+
       <div className="max-w-4xl mx-auto space-y-12">
         {/* Header */}
         <div className="space-y-4 border-b border-neutral-200 dark:border-neutral-800 pb-8">

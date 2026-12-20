@@ -22,6 +22,7 @@ export default function Navbar() {
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [networkDropdownOpen, setNetworkDropdownOpen] = useState(false);
+  const [mobileNetworkDropdownOpen, setMobileNetworkDropdownOpen] = useState(false);
   const networkDropdownRef = useRef<HTMLDivElement>(null);
 
   const networks = ['Localhost', 'Sepolia', 'Ethereum', 'Base', 'Polygon', 'BSC', 'ETC'];
@@ -153,7 +154,10 @@ export default function Navbar() {
               <ThemeToggle />
               <MobileNavToggle
                 isOpen={isMobileMenuOpen}
-                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+                onClick={() => {
+                  setIsMobileMenuOpen(!isMobileMenuOpen);
+                  if (isMobileMenuOpen) setMobileNetworkDropdownOpen(false);
+                }}
               />
             </div>
           </MobileNavHeader>
@@ -161,14 +165,17 @@ export default function Navbar() {
           <MobileNavMenu
             isOpen={isMobileMenuOpen}
             onClose={() => setIsMobileMenuOpen(false)}
-            className="bg-white/95 border border-neutral-100/50 backdrop-blur-xl p-6 rounded-2xl shadow-xl mt-4 dark:bg-neutral-900/95 dark:border-neutral-800/80"
+            className="max-h-[calc(100dvh-6rem)] overflow-y-auto bg-white/95 border border-neutral-100/50 backdrop-blur-xl p-6 rounded-2xl shadow-xl mt-4 dark:bg-neutral-900/95 dark:border-neutral-800/80"
           >
             <div className="flex flex-col gap-4 w-full">
               {navItems.map((item) => (
                 <Link
                   key={item.name}
                   href={item.link}
-                  onClick={() => setIsMobileMenuOpen(false)}
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    setMobileNetworkDropdownOpen(false);
+                  }}
                   aria-current={item.active ? 'page' : undefined}
                   className={`py-1 text-base font-semibold transition-colors duration-200 ${
                     item.active
@@ -193,14 +200,46 @@ export default function Navbar() {
               {/* Wallet Button */}
               {isConnected ? (
                 <div className="flex flex-col gap-3">
-                  <div className="flex justify-between items-center text-xs font-bold text-black dark:text-white border border-neutral-100 dark:border-neutral-800 rounded-xl px-4 py-2.5 bg-neutral-50 dark:bg-neutral-800/60">
-                    <span>Network</span>
-                    <span className="text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">{network}</span>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-expanded={mobileNetworkDropdownOpen}
+                      aria-controls="mobile-network-options"
+                      onClick={() => setMobileNetworkDropdownOpen((open) => !open)}
+                      className="flex w-full items-center justify-between text-xs font-bold text-black dark:text-white border border-neutral-100 dark:border-neutral-800 rounded-xl px-4 py-2.5 bg-neutral-50 dark:bg-neutral-800/60 cursor-pointer"
+                    >
+                      <span>Network</span>
+                      <span className="text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+                        {network} <span aria-hidden="true">▾</span>
+                      </span>
+                    </button>
+                    {mobileNetworkDropdownOpen && (
+                      <div
+                        id="mobile-network-options"
+                        className="mt-2 grid max-h-32 grid-cols-1 gap-1 overflow-y-auto rounded-xl border border-neutral-100 bg-white p-1.5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900"
+                      >
+                        {networks.map((net) => (
+                          <button
+                            key={net}
+                            type="button"
+                            aria-current={network.toLowerCase() === net.toLowerCase() ? 'true' : undefined}
+                            onClick={() => {
+                              switchNetwork(net);
+                              setMobileNetworkDropdownOpen(false);
+                            }}
+                            className="rounded-lg px-3 py-2 text-left text-xs font-semibold text-black hover:bg-neutral-50 dark:text-white dark:hover:bg-neutral-800 cursor-pointer"
+                          >
+                            {net}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <NavbarButton
                     onClick={() => {
                       disconnectWallet();
                       setIsMobileMenuOpen(false);
+                      setMobileNetworkDropdownOpen(false);
                     }}
                     variant="dark"
                     className="w-full text-center py-2.5 rounded-xl text-xs"
@@ -213,6 +252,7 @@ export default function Navbar() {
                   onClick={() => {
                     setWalletModalOpen(true);
                     setIsMobileMenuOpen(false);
+                    setMobileNetworkDropdownOpen(false);
                   }}
                   variant="dark"
                   className="w-full text-center py-2.5 rounded-xl text-xs"
