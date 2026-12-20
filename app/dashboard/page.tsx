@@ -114,12 +114,14 @@ export default function DashboardPage() {
   // ── Token Balance State ───────────────────────────────────────────
   const [balance, setBalance] = useState<{ symbol: string; raw: bigint } | null>(null);
   const [isFetchingBalance, setIsFetchingBalance] = useState<boolean>(false);
+  const balanceRequestRef = useRef(0);
 
   const tokenInDecimals = SUPPORTED_TOKENS.find((t) => t.symbol === tokenIn)?.decimals ?? 18;
   const tokenInBalance = balance?.symbol === tokenIn ? balance.raw : null;
   const amountRaw = parseUnitsExact(amount, tokenInDecimals);
   const isInsufficientBalance =
     isConnected && tokenInBalance !== null && amountRaw !== null && amountRaw > tokenInBalance;
+  const isInvalidAmount = amount.trim() !== '' && amountRaw === null;
 
   // ── Tab State: 'my-orders' | 'all-orders' | 'matches' ─────────────
   const [activeTab, setActiveTab] = useState<'my-orders' | 'all-orders' | 'matches'>('my-orders');
@@ -175,29 +177,32 @@ export default function DashboardPage() {
 
   // Fetch live ERC-20 balance of tokenIn for connected wallet
   const fetchTokenInBalance = useCallback(async () => {
+    const requestId = ++balanceRequestRef.current;
     if (!isConnected || !fullAddress || !chainId) {
       setBalance(null);
+      setIsFetchingBalance(false);
       return;
     }
     const tokenInAddr = getTokenAddress(tokenIn, chainId);
     if (!tokenInAddr) {
       setBalance(null);
+      setIsFetchingBalance(false);
       return;
     }
 
     setIsFetchingBalance(true);
+    let next: { symbol: string; raw: bigint } | null = null;
     try {
       const balRes = await readERC20(tokenInAddr, 'balanceOf', [fullAddress]);
       if (balRes.data !== null && balRes.data !== undefined) {
-        setBalance({ symbol: tokenIn, raw: BigInt(balRes.data.toString()) });
-      } else {
-        setBalance(null);
+        next = { symbol: tokenIn, raw: BigInt(balRes.data.toString()) };
       }
     } catch {
-      setBalance(null);
-    } finally {
-      setIsFetchingBalance(false);
+      next = null;
     }
+    if (requestId !== balanceRequestRef.current) return;
+    setBalance(next);
+    setIsFetchingBalance(false);
   }, [isConnected, fullAddress, chainId, tokenIn, readERC20]);
 
   useEffect(() => {
@@ -893,19 +898,24 @@ export default function DashboardPage() {
                 </div>
                 <input
                   id="amount-input"
-                  type="number"
-                  step="any"
-                  min="0"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   required
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   className={`border bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden transition-colors ${
-                    isInsufficientBalance
+                    isInsufficientBalance || isInvalidAmount
                       ? 'border-red-500 dark:border-red-500 focus:border-red-500'
                       : 'border-neutral-200 dark:border-neutral-700 focus:border-neutral-400 dark:focus:border-neutral-500'
                   }`}
                   placeholder="1.0"
                 />
+                {isInvalidAmount && (
+                  <span className="text-[9px] text-red-500 font-semibold normal-case">
+                    Enter a valid amount with at most {tokenInDecimals} decimal places
+                  </span>
+                )}
                 {isInsufficientBalance && (
                   <span className="text-[9px] text-red-500 font-semibold normal-case">
                     Insufficient {tokenIn} balance ({formatUnitsExact(tokenInBalance, tokenInDecimals)} available)
