@@ -73,10 +73,11 @@ export const NavBody = ({ children, className, visible }: NavBodyProps) => {
   return (
     <div
       style={{
-        transition: 'width 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease',
+        transition:
+          'width 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease',
       }}
       className={cn(
-        'relative z-[60] mx-auto hidden w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 rounded-full px-5 py-2 xl:grid 2xl:gap-5 2xl:px-8',
+        'relative z-[60] mx-auto hidden w-full min-w-0 items-center justify-between gap-3 rounded-full px-5 py-2 xl:flex 2xl:gap-5 2xl:px-8',
         visible
           ? 'w-[92%] max-w-7xl glass-pill shadow-lg translate-y-4'
           : 'w-full max-w-7xl bg-transparent border-transparent translate-y-0',
@@ -116,7 +117,9 @@ export const NavItems = ({ items, className, onItemClick }: NavItemsProps) => {
           {hovered === idx && (
             <div className="absolute inset-0 h-full w-full rounded-full bg-neutral-100/70 dark:bg-white/10 z-0 animate-fade-in pointer-events-none" />
           )}
-          <span className="relative z-10 uppercase tracking-wide text-xs xl:text-[13px] 2xl:text-sm font-bold whitespace-nowrap">{item.name}</span>
+          <span className="relative z-10 uppercase tracking-wide text-xs xl:text-[13px] 2xl:text-sm font-bold whitespace-nowrap">
+            {item.name}
+          </span>
         </Link>
       ))}
     </div>
@@ -127,11 +130,12 @@ export const MobileNav = ({ children, className, visible }: MobileNavProps) => {
   return (
     <div
       style={{
-        transition: 'width 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease',
+        transition:
+          'width 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease',
       }}
       className={cn(
         'relative z-50 mx-auto flex w-full max-w-[calc(100vw-2rem)] flex-col items-center justify-between bg-transparent px-6 py-3 xl:hidden rounded-full',
-        visible 
+        visible
           ? 'w-[92%] glass-pill shadow-lg translate-y-4'
           : 'w-full bg-transparent border-transparent translate-y-0',
         className
@@ -167,7 +171,11 @@ export const MobileNavMenu = ({ children, className, isOpen }: MobileNavMenuProp
 
 export const MobileNavToggle = ({ isOpen, onClick }: { isOpen: boolean; onClick: () => void }) => {
   return (
-    <button onClick={onClick} className="p-1 cursor-pointer text-black dark:text-white" aria-label="Toggle navigation menu">
+    <button
+      onClick={onClick}
+      className="p-1 cursor-pointer text-black dark:text-white"
+      aria-label="Toggle navigation menu"
+    >
       {isOpen ? (
         <svg className="w-5 h-5 text-current" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -183,8 +191,13 @@ export const MobileNavToggle = ({ isOpen, onClick }: { isOpen: boolean; onClick:
 
 export const NavbarLogo = () => {
   return (
-    <Link href="/" className="relative z-20 flex items-center space-x-2 px-2 py-1 text-sm font-bold text-black dark:text-white">
-      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-black text-white dark:bg-white dark:text-black text-xs">W</div>
+    <Link
+      href="/"
+      className="relative z-20 flex items-center space-x-2 px-2 py-1 text-sm font-bold text-black dark:text-white"
+    >
+      <div className="flex h-6 w-6 items-center justify-center rounded-full bg-black text-white dark:bg-white dark:text-black text-xs">
+        W
+      </div>
       <span className="font-semibold text-black dark:text-white">WINDMILL</span>
     </Link>
   );
@@ -208,10 +221,14 @@ export const NavbarButton = ({
     'px-4 py-2 rounded-full text-xs font-bold relative cursor-pointer hover:-translate-y-0.5 transition duration-200 inline-block text-center select-none';
 
   const variantStyles = {
-    primary: 'bg-white text-black border border-black/5 shadow-xs hover:bg-neutral-50 dark:bg-neutral-900 dark:text-white dark:border-white/10 dark:hover:bg-neutral-800',
-    secondary: 'bg-transparent text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white border border-transparent',
-    dark: 'bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 border border-transparent shadow-xs',
-    gradient: 'bg-gradient-to-b from-neutral-800 to-black text-white dark:from-neutral-100 dark:to-neutral-300 dark:text-black shadow-xs border border-transparent',
+    primary:
+      'bg-white text-black border border-black/5 shadow-xs hover:bg-neutral-50 dark:bg-neutral-900 dark:text-white dark:border-white/10 dark:hover:bg-neutral-800',
+    secondary:
+      'bg-transparent text-neutral-600 hover:text-black dark:text-neutral-400 dark:hover:text-white border border-transparent',
+    dark:
+      'bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 border border-transparent shadow-xs',
+    gradient:
+      'bg-gradient-to-b from-neutral-800 to-black text-white dark:from-neutral-100 dark:to-neutral-300 dark:text-black shadow-xs border border-transparent',
   };
 
   const TagElement = Tag as React.ComponentType<{
