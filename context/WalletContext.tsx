@@ -89,7 +89,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [walletError, setWalletError] = useState<string | null>(null);
 
   const address = fullAddress ? shortenAddress(fullAddress) : null;
-  const network = chainId ? chainIdToNetworkName(chainId) : 'Ethereum';
+  const network = chainIdToNetworkName(chainId ?? DEFAULT_CHAIN_ID);
 
   // ── Check for injected wallet on mount ────────────────────────────
   useEffect(() => {
@@ -214,9 +214,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   // ── Switch Chain (by chainId) ─────────────────────────────────────
   const switchChainInternal = async (targetChainId: number) => {
-    const eth = window.ethereum;
+    const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
     if (!eth) {
-      setChainId(targetChainId);
+      setWalletError(
+        'No Web3 wallet detected. Please install a wallet extension to switch networks.'
+      );
       return;
     }
 
