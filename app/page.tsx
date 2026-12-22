@@ -1,5 +1,5 @@
 import HeroSection from '@/components/landing/HeroSection';
-import InteractiveCurveSimulator from '@/components/landing/InteractiveCurveSimulator';
+import InteractiveCurveSimulator from '@/components/simulator/InteractiveCurveSimulator';
 import FeaturesSection from '@/components/landing/FeaturesSection';
 import HowItWorksSection from '@/components/landing/HowItWorksSection';
 import StatsSection from '@/components/landing/StatsSection';
@@ -38,7 +38,9 @@ export default function Home() {
       <HeroSection />
 
       {/* Interactive Mathematical Curve Simulator */}
-      <InteractiveCurveSimulator />
+      <section className="w-full max-w-5xl mx-auto px-4 sm:px-6 my-16">
+        <InteractiveCurveSimulator />
+      </section>
 
       {/* Protocol Features Section */}
       <FeaturesSection />
