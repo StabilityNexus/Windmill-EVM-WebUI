@@ -1,10 +1,32 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useCallback } from 'react';
-import { useWallet } from '@/context/WalletContext';
-// `Link2` is only used by the commented-out WalletConnect option below.
-import { Wallet, Shield, Sparkles, Key, ArrowRight, X, AlertCircle } from 'lucide-react';
+import React, { useEffect, useId, useRef, useCallback, useState } from 'react';
+import { INJECTED_WALLET_ID, useWallet, type WalletOption } from '@/context/WalletContext';
+import { Wallet, Shield, Sparkles, Key, Globe, ArrowRight, X, AlertCircle, ExternalLink } from 'lucide-react';
+import Image from 'next/image';
 import Link from 'next/link';
+
+// WalletConnect is not offered: no WalletConnect SDK is installed, and the old
+// option ignored the selection and connected whatever owned window.ethereum.
+const FALLBACK_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  'io.metamask': Wallet,
+  'com.coinbase.wallet': Shield,
+  'me.rainbow': Sparkles,
+  [INJECTED_WALLET_ID]: Globe,
+};
+
+function describeWallet(option: WalletOption): string {
+  if (option.id === INJECTED_WALLET_ID) return 'Wallet injected by your browser';
+  return option.installed ? 'Detected in this browser' : 'Not installed';
+}
+
+function WalletIcon({ option, className }: { option: WalletOption; className: string }) {
+  if (option.icon) {
+    return <Image src={option.icon} alt="" width={32} height={32} unoptimized className={className} />;
+  }
+  const Icon = FALLBACK_ICONS[option.id] ?? Key;
+  return <Icon className={className} />;
+}
 
 // ─── Externalized Labels (ready for i18n adoption) ──────────────
 const LABELS = {
@@ -20,11 +42,24 @@ export default function WalletModal() {
     connectWallet,
     walletError,
     clearWalletError,
+    walletOptions,
+    refreshWallets,
   } = useWallet();
 
   const modalRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
+  const [installTarget, setInstallTarget] = useState<WalletOption | null>(null);
+
+  const closeModal = useCallback(() => {
+    setInstallTarget(null);
+    setWalletModalOpen(false);
+  }, [setWalletModalOpen]);
+
+  // Ask wallets that loaded after the page to announce themselves.
+  useEffect(() => {
+    if (walletModalOpen) refreshWallets();
+  }, [walletModalOpen, refreshWallets]);
 
   useEffect(() => {
     if (!walletModalOpen) {
@@ -40,11 +75,11 @@ export default function WalletModal() {
     modalRef.current?.focus();
 
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isConnecting) setWalletModalOpen(false);
+      if (e.key === 'Escape' && !isConnecting) closeModal();
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [walletModalOpen, isConnecting, setWalletModalOpen, clearWalletError]);
+  }, [walletModalOpen, isConnecting, closeModal, clearWalletError]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -83,15 +118,17 @@ export default function WalletModal() {
 
   if (!walletModalOpen) return null;
 
-  const wallets = [
-    { name: 'MetaMask', icon: Wallet, desc: 'Popular EVM browser extension' },
-    { name: 'Coinbase Wallet', icon: Shield, desc: 'Secure self-custody wallet' },
-    { name: 'Rainbow', icon: Sparkles, desc: 'Fun and easy Ethereum wallet' },
-    // WalletConnect disabled: no WalletConnect SDK is installed, so it could
-    // only fall back to the injected window.ethereum provider. Re-add `Link2`
-    // to the lucide-react import above when re-enabling this option.
-    // { name: 'WalletConnect', icon: Link2, desc: 'Scan with mobile wallet' },
-  ];
+  const handleSelect = (option: WalletOption) => {
+    clearWalletError();
+    if (!option.installed) {
+      setInstallTarget(option);
+      return;
+    }
+    setInstallTarget(null);
+    void connectWallet(option.id);
+  };
+
+  const connectingOption = walletOptions.find((w) => w.name === connectingWallet);
 
   return (
     <div
@@ -107,7 +144,7 @@ export default function WalletModal() {
       <div
         aria-hidden="true"
         className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={() => !isConnecting && setWalletModalOpen(false)}
+        onClick={() => !isConnecting && closeModal()}
       />
 
       {/* Modal Card */}
@@ -118,7 +155,7 @@ export default function WalletModal() {
           <button
             type="button"
             aria-label={LABELS.close}
-            onClick={() => !isConnecting && setWalletModalOpen(false)}
+            onClick={() => !isConnecting && closeModal()}
             disabled={isConnecting}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-700 hover:text-black dark:hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
           >
@@ -133,11 +170,11 @@ export default function WalletModal() {
               <span className="absolute inset-0 rounded-full border-4 border-neutral-100 dark:border-neutral-800" />
               <span className="absolute inset-0 rounded-full border-4 border-t-black dark:border-t-white border-r-transparent border-b-transparent border-l-transparent animate-spin" />
               <span className="text-black dark:text-white">
-                {(() => {
-                  const w = wallets.find((w) => w.name === connectingWallet);
-                  const Icon = w ? w.icon : Key;
-                  return <Icon className="w-8 h-8" />;
-                })()}
+                {connectingOption ? (
+                  <WalletIcon option={connectingOption} className="w-8 h-8" />
+                ) : (
+                  <Key className="w-8 h-8" />
+                )}
               </span>
             </div>
             <h4 className="text-lg font-semibold text-black dark:text-white">Connecting to {connectingWallet}...</h4>
@@ -157,21 +194,44 @@ export default function WalletModal() {
                 <p>{walletError}</p>
               </div>
             )}
-            {wallets.map((wallet) => {
-              const WalletIcon = wallet.icon;
+            {installTarget && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>
+                  {installTarget.name} is not installed in this browser.{' '}
+                  {installTarget.installUrl && (
+                    <a
+                      href={installTarget.installUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 underline underline-offset-2"
+                    >
+                      Install {installTarget.name}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
+                  , then refresh this page.
+                </p>
+              </div>
+            )}
+            <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
+            {walletOptions.map((wallet) => {
               return (
                 <button
-                  key={wallet.name}
+                  key={wallet.id}
                   type="button"
-                  onClick={() => connectWallet(wallet.name)}
+                  onClick={() => handleSelect(wallet)}
                   className="flex w-full items-center gap-4 rounded-2xl border border-neutral-100 dark:border-neutral-800/80 bg-neutral-50/50 dark:bg-neutral-800/40 p-4 text-left hover:bg-neutral-50 dark:hover:bg-neutral-800 hover:border-neutral-300 dark:hover:border-neutral-700 transition-all duration-200 group active:scale-[0.99] cursor-pointer"
                 >
                   <span className="text-neutral-700 dark:text-neutral-300 transition-transform duration-300 group-hover:scale-110">
-                    <WalletIcon className="w-8 h-8" />
+                    <WalletIcon option={wallet} className="w-8 h-8" />
                   </span>
                   <div className="flex-1">
                     <h4 className="font-semibold text-black dark:text-white">{wallet.name}</h4>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{wallet.desc}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{describeWallet(wallet)}</p>
                   </div>
                   <span className="text-neutral-400 dark:text-neutral-500 group-hover:text-neutral-800 dark:group-hover:text-white transition-colors">
                     <ArrowRight className="w-4 h-4" />
@@ -179,12 +239,13 @@ export default function WalletModal() {
                 </button>
               );
             })}
+            </div>
 <div className="mt-4 text-center">
   <p className="text-xs text-neutral-400 dark:text-neutral-500">
     By connecting, you agree to our{' '}
     <Link
       href="/terms"
-      onClick={() => setWalletModalOpen(false)}
+      onClick={closeModal}
       className="underline underline-offset-2 hover:text-neutral-600 dark:hover:text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
     >
       Terms of Service
@@ -192,7 +253,7 @@ export default function WalletModal() {
     {' '}&amp;{' '}
     <Link
       href="/privacy"
-      onClick={() => setWalletModalOpen(false)}
+      onClick={closeModal}
       className="underline underline-offset-2 hover:text-neutral-600 dark:hover:text-neutral-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-400"
     >
       Privacy Policy

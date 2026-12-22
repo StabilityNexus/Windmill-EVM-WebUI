@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useWallet } from '@/context/WalletContext';
+import { useWallet, type EthereumProvider } from '@/context/WalletContext';
 import { WINDMILL_EXCHANGE_ABI, ERC20_ABI, SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } from '@/lib/contractConfig';
 
 // ── Minimal ethers-free ABI encoding/provider ───────────────────────
@@ -13,6 +13,15 @@ interface ContractCallResult {
   error: string | null;
 }
 
+/** The wallet session a multi-step flow started with. */
+export interface WalletSession {
+  provider: EthereumProvider;
+  fullAddress: string;
+  chainId: number;
+}
+
+const SESSION_CHANGED_ERROR = 'The connected wallet changed during this operation. Review the details and try again.';
+
 /**
  * useContract — provides helpers for interacting with WindmillExchange
  * and ERC20 token contracts via the connected wallet or public RPC fallback.
@@ -21,6 +30,28 @@ export function useContract() {
   const { fullAddress, chainId, provider, isConnected } = useWallet();
   const sessionRef = useRef({ provider, fullAddress, isConnected, chainId });
   sessionRef.current = { provider, fullAddress, isConnected, chainId };
+
+  // Snapshot the live session so a flow can refuse to continue on another wallet.
+  const captureSession = useCallback((): WalletSession | null => {
+    const s = sessionRef.current;
+    if (!s.isConnected || !s.provider || !s.fullAddress || !s.chainId) return null;
+    return { provider: s.provider, fullAddress: s.fullAddress, chainId: s.chainId };
+  }, []);
+
+  // Returns the live session, or null if it no longer matches `expected`.
+  const currentSession = useCallback((expected?: WalletSession | null) => {
+    const s = sessionRef.current;
+    if (!s.isConnected || !s.provider || !s.fullAddress || !s.chainId) return null;
+    if (
+      expected &&
+      (expected.provider !== s.provider ||
+        expected.fullAddress.toLowerCase() !== s.fullAddress.toLowerCase() ||
+        expected.chainId !== s.chainId)
+    ) {
+      return null;
+    }
+    return { provider: s.provider, fullAddress: s.fullAddress, chainId: s.chainId };
+  }, []);
 
   // If wallet is connected, use wallet's chainId;
   // Otherwise find the first configured chain with a contract address, or fall back to DEFAULT_CHAIN_ID
@@ -95,15 +126,16 @@ export function useContract() {
     async (
       method: string,
       args: unknown[] = [],
-      value?: string
+      value?: string,
+      expected?: WalletSession | null
     ): Promise<{ txHash: string | null; error: string | null }> => {
-      const session = sessionRef.current;
-      const activeChainId = session.chainId;
-      const activeContractAddress = activeChainId
-        ? SUPPORTED_CHAINS[activeChainId]?.contractAddress || null
-        : null;
+      const session = currentSession(expected);
+      if (!session && expected) {
+        return { txHash: null, error: SESSION_CHANGED_ERROR };
+      }
+      const activeContractAddress = session ? SUPPORTED_CHAINS[session.chainId]?.contractAddress || null : null;
 
-      if (!session.isConnected || !session.provider || !session.fullAddress || !activeContractAddress) {
+      if (!session || !activeContractAddress) {
         return { txHash: null, error: 'Wallet not connected or no contract address' };
       }
 
@@ -131,15 +163,20 @@ export function useContract() {
         return { txHash: null, error: (err as Error).message };
       }
     },
-    []
+    [currentSession]
   );
 
   const waitForReceipt = useCallback(
     async (
       txHash: string,
-      { timeoutMs = 180_000, pollMs = 1_500 }: { timeoutMs?: number; pollMs?: number } = {}
+      {
+        timeoutMs = 180_000,
+        pollMs = 1_500,
+        session,
+      }: { timeoutMs?: number; pollMs?: number; session?: WalletSession | null } = {}
     ): Promise<{ status: 'success' | 'reverted' | 'timeout' | 'error'; error: string | null }> => {
-      const receiptProvider = sessionRef.current.provider;
+      // Poll the wallet that sent the transaction, even if the user switched since.
+      const receiptProvider = session?.provider ?? sessionRef.current.provider;
       if (!receiptProvider) {
         return { status: 'error', error: 'Wallet not connected' };
       }
@@ -214,11 +251,12 @@ export function useContract() {
     async (
       tokenAddress: string,
       spender: string,
-      amount: string
+      amount: string,
+      expected?: WalletSession | null
     ): Promise<{ txHash: string | null; error: string | null }> => {
-      const session = sessionRef.current;
-      if (!session.isConnected || !session.provider || !session.fullAddress) {
-        return { txHash: null, error: 'Wallet not connected' };
+      const session = currentSession(expected);
+      if (!session) {
+        return { txHash: null, error: expected ? SESSION_CHANGED_ERROR : 'Wallet not connected' };
       }
 
       try {
@@ -236,7 +274,7 @@ export function useContract() {
         return { txHash: null, error: (err as Error).message };
       }
     },
-    []
+    [currentSession]
   );
 
   const fetchEvents = useCallback(
@@ -268,6 +306,7 @@ export function useContract() {
     // default) — view calls work via the public RPC fallback with no wallet.
     canRead: !!contractAddress,
     isReadReady: !!contractAddress && (!!provider || !!rpcUrl),
+    captureSession,
     readContract,
     writeContract,
     waitForReceipt,

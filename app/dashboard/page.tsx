@@ -104,7 +104,7 @@ function computeDynamicPrice(
 
 export default function DashboardPage() {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
-  const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const { contractAddress, rpcUrl, captureSession, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
   const keeperApiAvailable = useKeeperApiAvailable();
 
   // ── Form State ────────────────────────────────────────────────────
@@ -461,9 +461,10 @@ export default function DashboardPage() {
     }
 
     // Try on-chain if contract is configured
-    if (isReady && chainId) {
-      const tokenInAddr = getTokenAddress(tokenIn, chainId);
-      const tokenOutAddr = getTokenAddress(tokenOut, chainId);
+    const session = captureSession();
+    if (isReady && session) {
+      const tokenInAddr = getTokenAddress(tokenIn, session.chainId);
+      const tokenOutAddr = getTokenAddress(tokenOut, session.chainId);
 
       if (tokenInAddr && tokenOutAddr) {
         try {
@@ -473,7 +474,7 @@ export default function DashboardPage() {
 
           // ── Pre-validate on-chain ERC-20 balance ──────────────────────
           setTxStatus('Validating token balance...');
-          const balResult = await readERC20(tokenInAddr, 'balanceOf', [fullAddress]);
+          const balResult = await readERC20(tokenInAddr, 'balanceOf', [session.fullAddress]);
           const currentBal = balResult.data ? BigInt(balResult.data.toString()) : BigInt(0);
 
           if (currentBal < BigInt(amountWei)) {
@@ -492,7 +493,7 @@ export default function DashboardPage() {
 
           // Check token allowance
           setTxStatus('Verifying token allowance...');
-          const allowanceResult = await readERC20(tokenInAddr, 'allowance', [fullAddress, contractAddress]);
+          const allowanceResult = await readERC20(tokenInAddr, 'allowance', [session.fullAddress, contractAddress]);
           const currentAllowance =
             allowanceResult.data !== null && allowanceResult.data !== undefined
               ? BigInt(String(allowanceResult.data))
@@ -501,14 +502,14 @@ export default function DashboardPage() {
           if (currentAllowance < BigInt(amountWei)) {
             setTxStatus('Requesting ERC-20 approval...');
             const maxApproval = '0x' + 'f'.repeat(64);
-            const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval);
+            const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval, session);
             if (approveResult.error || !approveResult.txHash) {
               setTxStatus(`Approval error: ${approveResult.error ?? 'No transaction hash returned'}`);
               setIsSubmitting(false);
               return;
             }
             setTxStatus('Waiting for approval to be confirmed on-chain...');
-            const approval = await waitForReceipt(approveResult.txHash);
+            const approval = await waitForReceipt(approveResult.txHash, { session });
             if (approval.status !== 'success') {
               setTxStatus(`Approval not confirmed: ${approval.error}`);
               setIsSubmitting(false);
@@ -528,7 +529,7 @@ export default function DashboardPage() {
             maxPriceRay,
             expiryTs,
             orderType === 'Buy',
-          ]);
+          ], undefined, session);
 
           if (error || !txHash) {
             setTxStatus(`Transaction error: ${error ?? 'No transaction hash returned'}`);
@@ -537,7 +538,7 @@ export default function DashboardPage() {
           }
 
           setTxStatus(`Order submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
-          const confirmation = await waitForReceipt(txHash);
+          const confirmation = await waitForReceipt(txHash, { session });
           if (confirmation.status !== 'success') {
             setTxStatus(`Order not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
             setIsSubmitting(false);
@@ -572,16 +573,17 @@ export default function DashboardPage() {
       cancellingOrderIdsRef.current.add(orderId);
       setCancellingOrderIds((prev) => new Set(prev).add(orderId));
       setTxStatus(`Cancelling Order #${orderId} on-chain...`);
+      const session = captureSession();
 
       try {
-        const { txHash, error } = await writeContract('cancelOrder', [orderId]);
+        const { txHash, error } = await writeContract('cancelOrder', [orderId], undefined, session);
         if (error || !txHash) {
           setTxStatus(`Cancel failed: ${error ?? 'No transaction hash returned'}`);
           return;
         }
 
         setTxStatus(`Cancel submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
-        const confirmation = await waitForReceipt(txHash);
+        const confirmation = await waitForReceipt(txHash, { session });
         if (confirmation.status !== 'success') {
           setTxStatus(`Cancel not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
           return;
@@ -602,7 +604,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 5000);
       }
     },
-    [isReady, writeContract, waitForReceipt, fetchOnChainData, fetchTokenInBalance]
+    [isReady, captureSession, writeContract, waitForReceipt, fetchOnChainData, fetchTokenInBalance]
   );
 
   // ── Clean up inactive orders from in-flight matching ref ──────────
@@ -624,6 +626,8 @@ export default function DashboardPage() {
       const pairKey = `${buyOrderId}-${sellOrderId}`;
       if (inFlightMatchesRef.current.has(pairKey)) return;
 
+      // The wallet fallback below must use the wallet that was active when the match started.
+      const session = captureSession();
       inFlightMatchesRef.current.add(pairKey);
       setMatchingPairKeys((prev) => new Set(prev).add(pairKey));
       setIsSubmitting(true);
@@ -658,16 +662,16 @@ export default function DashboardPage() {
         }
 
         // 2. If backend settlement didn't execute and user wallet is connected, fallback to wallet contract call
-        if (!matchedSuccess && isConnected && isReady) {
+        if (!matchedSuccess && isConnected && isReady && session) {
           try {
             const deadline = Math.floor(Date.now() / 1000) + 3600;
-            const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline]);
+            const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline], undefined, session);
 
             if (error || !txHash) {
               setTxStatus(`Match transaction error: ${error ?? 'No transaction hash returned'}`);
             } else {
               setTxStatus(`Match submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
-              const confirmation = await waitForReceipt(txHash);
+              const confirmation = await waitForReceipt(txHash, { session });
               if (confirmation.status === 'success') {
                 matchedSuccess = true;
                 setTxStatus(`Orders matched on-chain! Tx: ${txHash.slice(0, 10)}... (0.1% keeper fee earned)`);
@@ -690,7 +694,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, writeContract, waitForReceipt, fetchOnChainData]
+    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, captureSession, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──

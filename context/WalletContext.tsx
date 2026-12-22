@@ -1,27 +1,24 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } from '@/lib/contractConfig';
+import { SUPPORTED_CHAINS } from '@/lib/contractConfig';
 
 // ─── EIP-1193 Provider interface ────────────────────────────────────
-interface EthereumProvider {
+export interface EthereumProvider {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
   on: (event: string, handler: (...args: unknown[]) => void) => void;
   removeListener: (event: string, handler: (...args: unknown[]) => void) => void;
-  isMetaMask?: boolean;
-  isCoinbaseWallet?: boolean;
-  isRainbow?: boolean;
 }
 
 // ─── EIP-6963 Multi-provider discovery ──────────────────────────────
-interface EIP6963ProviderInfo {
+export interface EIP6963ProviderInfo {
   uuid: string;
   name: string;
   icon: string;
   rdns: string;
 }
 
-interface EIP6963ProviderDetail {
+export interface EIP6963ProviderDetail {
   info: EIP6963ProviderInfo;
   provider: EthereumProvider;
 }
@@ -34,6 +31,30 @@ declare global {
     ethereum?: EthereumProvider;
   }
 }
+
+// ─── Wallet options shown in the modal ──────────────────────────────
+export interface WalletOption {
+  /** Reverse-DNS id for EIP-6963 wallets, or INJECTED_WALLET_ID for window.ethereum. */
+  id: string;
+  name: string;
+  /** Data-URI icon from the wallet's EIP-6963 announcement, if any. */
+  icon: string | null;
+  installed: boolean;
+  installUrl: string | null;
+}
+
+// Popular wallets stay visible even when not installed so users can find
+// the install link. They are matched to announcements by reverse-DNS only.
+export const KNOWN_WALLETS = [
+  { rdns: 'io.metamask', name: 'MetaMask', installUrl: 'https://metamask.io/download/' },
+  { rdns: 'com.coinbase.wallet', name: 'Coinbase Wallet', installUrl: 'https://www.coinbase.com/wallet/downloads' },
+  { rdns: 'me.rainbow', name: 'Rainbow', installUrl: 'https://rainbow.me/download' },
+] as const;
+
+// A legacy provider at window.ethereum that no EIP-6963 wallet claims. It is
+// offered under a neutral label because its brand flags are self-reported.
+export const INJECTED_WALLET_ID = 'injected';
+export const INJECTED_WALLET_NAME = 'Browser Wallet';
 
 // ─── Context Type ───────────────────────────────────────────────────
 interface WalletContextType {
@@ -49,12 +70,13 @@ interface WalletContextType {
   hasWallet: boolean;
   walletError: string | null;
 
-  // EIP-6963 discovered wallets (each with its own EIP-1193 provider)
-  discoveredWallets: EIP6963ProviderDetail[];
+  // Wallets the user can pick from (known + discovered + legacy injected)
+  walletOptions: WalletOption[];
 
   // Actions
   setWalletModalOpen: (open: boolean) => void;
-  connectWallet: (walletName: string) => Promise<void>;
+  refreshWallets: () => void;
+  connectWallet: (walletId: string) => Promise<void>;
   disconnectWallet: () => void;
   clearWalletError: () => void;
   switchNetwork: (networkName: string) => void;
@@ -66,16 +88,14 @@ interface WalletContextType {
 
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
-const WALLET_SESSION_KEY = 'windmill.connectedWalletRdns';
+export const WALLET_SESSION_KEY = 'windmill.connectedWallet';
 
-// Known reverse-DNS identifiers for the wallets offered in the modal.
-// Matching on these exact values avoids treating a self-reported display
-// name as proof of wallet identity.
-const WALLET_RDNS: Record<string, string> = {
-  metamask: 'io.metamask',
-  'coinbase wallet': 'com.coinbase.wallet',
-  rainbow: 'me.rainbow',
-};
+const RDNS_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
+const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
+
+const NO_PROVIDER_MESSAGE =
+  'No Web3 provider found. Please install a Web3 wallet extension (such as MetaMask, Rabby, or Coinbase Wallet) to connect.';
+const CONNECTION_FAILED_MESSAGE = 'Connection failed. Please try again.';
 
 // ── Helpers ─────────────────────────────────────────────────────────
 function shortenAddress(addr: string): string {
@@ -87,11 +107,11 @@ function chainIdToNetworkName(chainId: number): string {
   return chain?.shortName || `Chain ${chainId}`;
 }
 
-function networkNameToChainId(name: string): number {
+function networkNameToChainId(name: string): number | null {
   const entry = Object.values(SUPPORTED_CHAINS).find(
     (c) => c.shortName.toLowerCase() === name.toLowerCase() || c.name.toLowerCase() === name.toLowerCase()
   );
-  return entry?.chainId ?? DEFAULT_CHAIN_ID;
+  return entry?.chainId ?? null;
 }
 
 function getWalletErrorMessage(err: unknown): string {
@@ -106,58 +126,168 @@ function getWalletErrorMessage(err: unknown): string {
   if (code === 4001) {
     return 'Connection rejected. Approve the request in your wallet to connect.';
   }
-  return 'Connection failed. Please try again.';
+  return CONNECTION_FAILED_MESSAGE;
 }
 
-function readSessionWalletRdns(): string | null {
+function getInjectedProvider(): EthereumProvider | null {
+  if (typeof window === 'undefined') return null;
+  return isEthereumProvider(window.ethereum) ? window.ethereum : null;
+}
+
+// Only a wallet id this app wrote is restored; anything else is discarded.
+function readSavedWalletId(): string | null {
   try {
-    return sessionStorage.getItem(WALLET_SESSION_KEY);
+    const saved = localStorage.getItem(WALLET_SESSION_KEY);
+    if (saved === null) return null;
+    if (saved === INJECTED_WALLET_ID || RDNS_PATTERN.test(saved)) return saved.toLowerCase();
+    localStorage.removeItem(WALLET_SESSION_KEY);
+    return null;
   } catch {
     return null;
   }
 }
 
-function writeSessionWalletRdns(rdns: string | null) {
+function writeSavedWalletId(walletId: string | null) {
   try {
-    if (rdns) sessionStorage.setItem(WALLET_SESSION_KEY, rdns);
-    else sessionStorage.removeItem(WALLET_SESSION_KEY);
+    if (walletId) localStorage.setItem(WALLET_SESSION_KEY, walletId);
+    else localStorage.removeItem(WALLET_SESSION_KEY);
   } catch {
     // Ignore storage access failures (private mode, blocked storage).
   }
 }
 
-// Match a modal option (e.g. "MetaMask", "Coinbase Wallet") to an
-// EIP-6963 announced wallet. Known wallets are identified only by
-// reverse-DNS; a self-reported display name is not treated as identity.
-function findDiscoveredWallet(
-  wallets: EIP6963ProviderDetail[],
-  walletName: string
-): EIP6963ProviderDetail | undefined {
-  const target = walletName.trim().toLowerCase();
-  const expectedRdns = WALLET_RDNS[target];
-
-  if (expectedRdns) {
-    return wallets.find((w) => w.info.rdns.toLowerCase() === expectedRdns);
-  }
-
-  return wallets.find((w) => w.info.name.trim().toLowerCase() === target);
+function isEthereumProvider(value: unknown): value is EthereumProvider {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.request === 'function' &&
+    typeof candidate.on === 'function' &&
+    typeof candidate.removeListener === 'function'
+  );
 }
 
-function findDiscoveredWalletByRdns(
-  wallets: EIP6963ProviderDetail[],
-  rdns: string
-): EIP6963ProviderDetail | undefined {
-  const target = rdns.trim().toLowerCase();
-  return wallets.find((w) => w.info.rdns.toLowerCase() === target);
+// Validate an EIP-6963 announcement. Incomplete or malformed ones are ignored.
+export function parseAnnouncement(detail: unknown): EIP6963ProviderDetail | null {
+  if (typeof detail !== 'object' || detail === null) return null;
+  const { info, provider } = detail as { info?: unknown; provider?: unknown };
+  if (typeof info !== 'object' || info === null || !isEthereumProvider(provider)) return null;
+
+  const { uuid, name, icon, rdns } = info as Record<string, unknown>;
+  if (typeof uuid !== 'string' || uuid.trim() === '') return null;
+  if (typeof name !== 'string' || name.trim() === '') return null;
+  if (typeof rdns !== 'string' || !RDNS_PATTERN.test(rdns)) return null;
+
+  return {
+    info: {
+      uuid,
+      name: name.trim(),
+      icon: typeof icon === 'string' && icon.startsWith('data:image/') ? icon : '',
+      rdns: rdns.toLowerCase(),
+    },
+    provider,
+  };
+}
+
+export function buildWalletOptions(
+  discovered: EIP6963ProviderDetail[],
+  injected: EthereumProvider | null
+): WalletOption[] {
+  const options: WalletOption[] = KNOWN_WALLETS.map((known) => {
+    const match = discovered.find((w) => w.info.rdns === known.rdns);
+    return {
+      id: known.rdns,
+      name: known.name,
+      icon: match?.info.icon || null,
+      installed: Boolean(match),
+      installUrl: known.installUrl,
+    };
+  });
+
+  const seen = new Set(options.map((option) => option.id));
+  for (const wallet of discovered) {
+    if (seen.has(wallet.info.rdns)) continue;
+    seen.add(wallet.info.rdns);
+    options.push({
+      id: wallet.info.rdns,
+      name: wallet.info.name,
+      icon: wallet.info.icon || null,
+      installed: true,
+      installUrl: null,
+    });
+  }
+
+  if (injected && !discovered.some((w) => w.provider === injected)) {
+    options.push({
+      id: INJECTED_WALLET_ID,
+      name: INJECTED_WALLET_NAME,
+      icon: null,
+      installed: true,
+      installUrl: null,
+    });
+  }
+
+  return options;
+}
+
+type ResolvedWallet =
+  | { ok: true; provider: EthereumProvider; name: string }
+  | { ok: false; error: string };
+
+// Map a wallet id to exactly one provider. Never substitutes another wallet.
+function resolveWallet(
+  walletId: string,
+  discovered: EIP6963ProviderDetail[],
+  injected: EthereumProvider | null
+): ResolvedWallet {
+  const id = walletId.trim().toLowerCase();
+
+  if (id === INJECTED_WALLET_ID) {
+    return injected
+      ? { ok: true, provider: injected, name: INJECTED_WALLET_NAME }
+      : { ok: false, error: NO_PROVIDER_MESSAGE };
+  }
+
+  const known = KNOWN_WALLETS.find((w) => w.rdns === id);
+  const matches = discovered.filter((w) => w.info.rdns === id);
+  const providers = Array.from(new Set(matches.map((w) => w.provider)));
+  const name = known?.name ?? matches[0]?.info.name ?? 'This wallet';
+
+  if (providers.length > 1) {
+    return {
+      ok: false,
+      error: `More than one installed extension claims to be ${name}. Disable the duplicate extension, then try again.`,
+    };
+  }
+  if (providers.length === 1) return { ok: true, provider: providers[0], name };
+
+  if (known) {
+    return { ok: false, error: `${known.name} is not installed. Install the extension, then refresh this page.` };
+  }
+  return { ok: false, error: `${name} is no longer available. Refresh the page and try again.` };
+}
+
+function parseAccounts(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((a): a is string => typeof a === 'string' && ADDRESS_PATTERN.test(a));
+}
+
+function parseChainId(value: unknown): number | null {
+  let id: number;
+  if (typeof value === 'number') id = value;
+  else if (typeof value === 'string' && /^0x[0-9a-f]+$/i.test(value)) id = parseInt(value, 16);
+  else if (typeof value === 'string' && /^\d+$/.test(value)) id = parseInt(value, 10);
+  else return null;
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 async function readChainId(eth: EthereumProvider): Promise<number> {
-  const chainHex = (await eth.request({ method: 'eth_chainId' })) as string;
-  return parseInt(chainHex, 16);
+  const id = parseChainId(await eth.request({ method: 'eth_chainId' }));
+  if (id === null) throw new Error('Wallet returned an invalid chain id');
+  return id;
 }
 
 async function readAccounts(eth: EthereumProvider): Promise<string[]> {
-  return (await eth.request({ method: 'eth_accounts' })) as string[];
+  return parseAccounts(await eth.request({ method: 'eth_accounts' }));
 }
 
 // Re-read account and chain after the first snapshot so a wallet change
@@ -175,36 +305,6 @@ async function readSessionSnapshot(
   return { account: latestAccounts[0], chainId: await readChainId(eth) };
 }
 
-function injectedProviderMatchesWallet(eth: EthereumProvider, walletName: string): boolean {
-  const target = walletName.trim().toLowerCase();
-  if (target === 'metamask') return eth.isMetaMask === true;
-  if (target === 'coinbase wallet') return eth.isCoinbaseWallet === true;
-  if (target === 'rainbow') return eth.isRainbow === true;
-  return false;
-}
-
-function canUseInjectedFallback(
-  injected: EthereumProvider | undefined,
-  walletName: string,
-  wallets: EIP6963ProviderDetail[],
-  expectedRdns: string | undefined
-): boolean {
-  if (!injected) return false;
-  // Single injected wallet, or a wallet that never announced itself.
-  if (wallets.length === 0) return true;
-
-  const claimedByOther = wallets.some(
-    (wallet) =>
-      wallet.provider === injected &&
-      wallet.info.rdns.toLowerCase() !== (expectedRdns ?? '')
-  );
-  if (claimedByOther) return false;
-
-  // If other wallets announced, only fall back when the injected provider
-  // identifies as the wallet the user actually selected.
-  return expectedRdns ? injectedProviderMatchesWallet(injected, walletName) : true;
-}
-
 // ─── Provider Component ─────────────────────────────────────────────
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [isConnected, setIsConnected] = useState(false);
@@ -213,101 +313,97 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [fullAddress, setFullAddress] = useState<string | null>(null);
   const [chainId, setChainId] = useState<number | null>(null);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
-  const [hasWallet, setHasWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [discoveredWallets, setDiscoveredWallets] = useState<EIP6963ProviderDetail[]>([]);
+  const [injectedProvider, setInjectedProvider] = useState<EthereumProvider | null>(null);
   const [connectedProvider, setConnectedProvider] = useState<EthereumProvider | null>(null);
 
   const discoveredWalletsRef = useRef<EIP6963ProviderDetail[]>([]);
+  const activeProviderRef = useRef<EthereumProvider | null>(null);
+  // Bumped whenever a session is published or retired; async results from
+  // an older session are dropped.
   const sessionEpochRef = useRef(0);
+  // Bumped by every connect/disconnect; only the latest operation may publish.
+  const operationRef = useRef(0);
+  // Once the user connects or disconnects, startup restore never runs again.
+  const userActedRef = useRef(false);
   const restoreInFlightRef = useRef(false);
+  const pendingConnectRef = useRef<string | null>(null);
 
   const address = fullAddress ? shortenAddress(fullAddress) : null;
   const network = chainId ? chainIdToNetworkName(chainId) : 'Ethereum';
+  const hasWallet = discoveredWallets.length > 0 || injectedProvider !== null;
+  const walletOptions = useMemo(
+    () => buildWalletOptions(discoveredWallets, injectedProvider),
+    [discoveredWallets, injectedProvider]
+  );
 
-  const bumpSession = () => {
+  const publishSession = (eth: EthereumProvider, account: string, nextChainId: number, walletId: string) => {
     sessionEpochRef.current += 1;
-    return sessionEpochRef.current;
-  };
-
-  const publishSession = (
-    eth: EthereumProvider,
-    account: string,
-    nextChainId: number,
-    rdns: string | null
-  ) => {
+    activeProviderRef.current = eth;
     setFullAddress(account);
     setIsConnected(true);
     setConnectedProvider(eth);
     setChainId(nextChainId);
-    writeSessionWalletRdns(rdns);
+    writeSavedWalletId(walletId);
+  };
+
+  // The wallet locked, revoked access or disconnected. Keep listening to the
+  // same provider so unlocking it resumes the session, but block writes now.
+  const invalidateSession = () => {
+    sessionEpochRef.current += 1;
+    setIsConnected(false);
+    setFullAddress(null);
+    setChainId(null);
   };
 
   // ── EIP-6963 discovery: ask wallets to announce themselves ────────
-  useEffect(() => {
+  const refreshWallets = useCallback(() => {
     if (typeof window === 'undefined') return;
+    setInjectedProvider(getInjectedProvider());
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+  }, []);
 
+  useEffect(() => {
     const onAnnounce = (event: CustomEvent<EIP6963ProviderDetail>) => {
-      const { info, provider } = event.detail;
+      const detail = parseAnnouncement(event.detail);
+      if (!detail) return;
       setDiscoveredWallets((prev) => {
-        if (prev.some((w) => w.info.uuid === info.uuid)) return prev;
-        const next = [...prev, { info, provider }];
+        // Repeated announcements of the same wallet are expected.
+        if (prev.some((w) => w.info.uuid === detail.info.uuid || w.provider === detail.provider)) return prev;
+        const next = [...prev, detail];
         discoveredWalletsRef.current = next;
         return next;
       });
-      setHasWallet(true);
     };
 
     window.addEventListener('eip6963:announceProvider', onAnnounce);
-    // Let installed wallets announce before we decide hasWallet
-    window.dispatchEvent(new Event('eip6963:requestProvider'));
-    if (window.ethereum) setHasWallet(true);
-
+    refreshWallets();
     return () => window.removeEventListener('eip6963:announceProvider', onAnnounce);
-  }, []);
+  }, [refreshWallets]);
 
   // ── Restore a persisted session after wallets have announced ─────
   const tryRestoreSession = useCallback(async (isCancelled: () => boolean) => {
-    // Epoch 0 means no explicit connect/disconnect has claimed the session.
-    if (sessionEpochRef.current !== 0 || restoreInFlightRef.current) return;
+    if (userActedRef.current || restoreInFlightRef.current || activeProviderRef.current) return;
 
-    const savedRdns = readSessionWalletRdns();
-    const savedWallet = savedRdns
-      ? findDiscoveredWalletByRdns(discoveredWalletsRef.current, savedRdns)
-      : undefined;
+    // Only restore a wallet the user explicitly connected; never fall back to
+    // whichever extension owns window.ethereum.
+    const savedId = readSavedWalletId();
+    if (!savedId) return;
 
-    let eth: EthereumProvider | undefined;
-    let rdns: string | null = null;
+    const resolved = resolveWallet(savedId, discoveredWalletsRef.current, getInjectedProvider());
+    // The saved wallet may still announce later; try again then.
+    if (!resolved.ok) return;
 
-    if (savedRdns) {
-      // Do not fall back to window.ethereum: that can restore a different
-      // wallet than the one the user previously selected.
-      if (!savedWallet) return;
-      eth = savedWallet.provider;
-      rdns = savedWallet.info.rdns;
-    } else {
-      eth = typeof window !== 'undefined' ? window.ethereum : undefined;
-      if (!eth) {
-        if (discoveredWalletsRef.current.length === 0) setHasWallet(false);
-        return;
-      }
-    }
-
+    const op = operationRef.current;
     restoreInFlightRef.current = true;
-    const epoch = sessionEpochRef.current;
-    setHasWallet(true);
-
     try {
-      const snapshot = await readSessionSnapshot(eth);
-      if (isCancelled() || epoch !== sessionEpochRef.current) return;
+      const snapshot = await readSessionSnapshot(resolved.provider);
+      if (isCancelled() || userActedRef.current || op !== operationRef.current) return;
       if (!snapshot) return;
-
-      // Claim the session only if connect/disconnect has not taken ownership.
-      if (sessionEpochRef.current !== 0) return;
-      sessionEpochRef.current = 1;
-      publishSession(eth, snapshot.account, snapshot.chainId, rdns);
+      publishSession(resolved.provider, snapshot.account, snapshot.chainId, savedId);
     } catch {
-      // Silently fail — user hasn't connected yet
+      // The wallet is locked or unavailable; the user can connect manually.
     } finally {
       restoreInFlightRef.current = false;
     }
@@ -323,7 +419,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await tryRestoreSession(() => cancelled);
     };
 
-    restoreSession();
+    void restoreSession();
     return () => {
       cancelled = true;
     };
@@ -339,47 +435,54 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // ── Listen for account/chain changes on the connected provider ────
   useEffect(() => {
     // Only the wallet chosen by connect or restore may drive session events.
-    // Falling back to window.ethereum here would let another extension
-    // reconnect the app after disconnect or while a saved wallet is missing.
     const eth = connectedProvider;
     if (!eth) return;
 
-    const epoch = sessionEpochRef.current;
+    const isActive = () => activeProviderRef.current === eth;
+
+    const applyChain = (epoch: number) => {
+      void readChainId(eth)
+        .then((id) => {
+          if (isActive() && epoch === sessionEpochRef.current) setChainId(id);
+        })
+        .catch(() => {});
+    };
 
     const handleAccountsChanged = (accounts: unknown) => {
-      if (epoch !== sessionEpochRef.current) return;
-      const accts = accounts as string[];
+      if (!isActive()) return;
+      const accts = parseAccounts(accounts);
       if (accts.length === 0) {
-        setIsConnected(false);
-        setFullAddress(null);
-        setChainId(null);
-      } else {
-        setFullAddress(accts[0]);
-        setIsConnected(true);
-        void readChainId(eth)
-          .then((id) => {
-            if (epoch === sessionEpochRef.current) setChainId(id);
-          })
-          .catch(() => {});
+        invalidateSession();
+        return;
       }
+      sessionEpochRef.current += 1;
+      setFullAddress(accts[0]);
+      setIsConnected(true);
+      applyChain(sessionEpochRef.current);
     };
 
     const handleChainChanged = (newChainId: unknown) => {
-      if (epoch !== sessionEpochRef.current) return;
-      const id = parseInt(newChainId as string, 16);
-      setChainId(id);
+      if (!isActive()) return;
+      const id = parseChainId(newChainId);
+      if (id !== null) setChainId(id);
+    };
+
+    const handleDisconnect = () => {
+      if (isActive()) invalidateSession();
     };
 
     eth.on('accountsChanged', handleAccountsChanged);
     eth.on('chainChanged', handleChainChanged);
+    eth.on('disconnect', handleDisconnect);
 
+    // Catch account/chain changes that happened between the connect-time
+    // snapshot and these subscriptions.
+    const epoch = sessionEpochRef.current;
     void readSessionSnapshot(eth)
       .then((snapshot) => {
-        if (epoch !== sessionEpochRef.current) return;
+        if (!isActive() || epoch !== sessionEpochRef.current) return;
         if (!snapshot) {
-          setIsConnected(false);
-          setFullAddress(null);
-          setChainId(null);
+          invalidateSession();
           return;
         }
         setFullAddress(snapshot.account);
@@ -391,74 +494,59 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return () => {
       eth.removeListener('accountsChanged', handleAccountsChanged);
       eth.removeListener('chainChanged', handleChainChanged);
+      eth.removeListener('disconnect', handleDisconnect);
     };
   }, [connectedProvider]);
 
   // ── Connect Wallet ────────────────────────────────────────────────
-  const connectWallet = useCallback(
-    async (walletName: string) => {
-      setWalletError(null);
+  const connectWallet = useCallback(async (walletId: string) => {
+    // A second click on the wallet that is already prompting is a no-op.
+    if (pendingConnectRef.current === walletId) return;
 
-      // Invalidate any in-flight session restore before talking to a wallet.
-      const epoch = bumpSession();
+    setWalletError(null);
+    const resolved = resolveWallet(walletId, discoveredWalletsRef.current, getInjectedProvider());
+    if (!resolved.ok) {
+      setWalletError(resolved.error);
+      return;
+    }
 
-      // Route to the wallet's own EIP-6963 provider when it announced
-      // itself; fall back to the shared window.ethereum injection
-      // (single-wallet users, wallets without EIP-6963 support).
-      const discovered = findDiscoveredWallet(discoveredWallets, walletName);
-      const expectedRdns = WALLET_RDNS[walletName.trim().toLowerCase()];
-      const injected = typeof window !== 'undefined' ? window.ethereum : undefined;
-      const eth =
-        discovered?.provider ??
-        (canUseInjectedFallback(injected, walletName, discoveredWallets, expectedRdns)
-          ? injected
-          : undefined);
+    // Invalidate any in-flight restore or older connect before prompting.
+    userActedRef.current = true;
+    const op = ++operationRef.current;
+    const eth = resolved.provider;
+    pendingConnectRef.current = walletId;
+    setIsConnecting(true);
+    setConnectingWallet(resolved.name);
 
-      if (!eth) {
-        setWalletError(
-          discoveredWallets.length > 0 && expectedRdns
-            ? `${walletName} was not found. Install the extension, then try again.`
-            : 'No Web3 provider found. Please install a Web3 wallet extension (such as MetaMask, Rabby, or Coinbase Wallet) to connect.'
-        );
-        setIsConnecting(false);
-        setConnectingWallet(null);
+    try {
+      const accounts = parseAccounts(await eth.request({ method: 'eth_requestAccounts' }));
+      if (op !== operationRef.current) return;
+      if (accounts.length === 0) {
+        setWalletError(CONNECTION_FAILED_MESSAGE);
         return;
       }
 
-      setIsConnecting(true);
-      setConnectingWallet(walletName);
+      const snapshot = await readSessionSnapshot(eth);
+      if (op !== operationRef.current) return;
+      if (!snapshot) {
+        setWalletError(CONNECTION_FAILED_MESSAGE);
+        return;
+      }
 
-      try {
-        const accounts = (await eth.request({
-          method: 'eth_requestAccounts',
-        })) as string[];
-        if (epoch !== sessionEpochRef.current) return;
-
-        if (accounts.length === 0) {
-          setWalletError('Connection failed. Please try again.');
-          return;
-        }
-
-        const snapshot = await readSessionSnapshot(eth);
-        if (epoch !== sessionEpochRef.current) return;
-
-        if (!snapshot) {
-          setWalletError('Connection failed. Please try again.');
-          return;
-        }
-
-        publishSession(eth, snapshot.account, snapshot.chainId, discovered?.info.rdns ?? null);
-        setWalletModalOpen(false);
-      } catch (err) {
-        if (epoch !== sessionEpochRef.current) return;
-        setWalletError(getWalletErrorMessage(err));
-      } finally {
+      publishSession(eth, snapshot.account, snapshot.chainId, walletId.trim().toLowerCase());
+      setWalletModalOpen(false);
+    } catch (err) {
+      if (op !== operationRef.current) return;
+      // A failed attempt leaves the previous session (if any) untouched.
+      setWalletError(getWalletErrorMessage(err));
+    } finally {
+      if (op === operationRef.current) {
+        pendingConnectRef.current = null;
         setIsConnecting(false);
         setConnectingWallet(null);
       }
-    },
-    [discoveredWallets]
-  );
+    }
+  }, []);
 
   const clearWalletError = useCallback(() => {
     setWalletError(null);
@@ -466,26 +554,32 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   // ── Disconnect ────────────────────────────────────────────────────
   const disconnectWallet = useCallback(() => {
-    bumpSession();
+    userActedRef.current = true;
+    operationRef.current += 1;
+    sessionEpochRef.current += 1;
+    activeProviderRef.current = null;
+    pendingConnectRef.current = null;
+    setIsConnecting(false);
+    setConnectingWallet(null);
     setIsConnected(false);
     setFullAddress(null);
     setChainId(null);
     setConnectedProvider(null);
-    writeSessionWalletRdns(null);
+    writeSavedWalletId(null);
   }, []);
 
   // ── Switch Chain (by chainId) ─────────────────────────────────────
   const switchChainInternal = useCallback(async (targetChainId: number) => {
     const eth = connectedProvider;
-    if (!eth) {
-      return;
-    }
+    const chain = SUPPORTED_CHAINS[targetChainId];
+    if (!eth || activeProviderRef.current !== eth || !chain) return;
 
     const epoch = sessionEpochRef.current;
     const hexChainId = `0x${targetChainId.toString(16)}`;
+    // Trust the wallet's reported chain, not the success of the request.
     const applyActiveChain = async () => {
       const activeChainId = await readChainId(eth);
-      if (epoch !== sessionEpochRef.current) return;
+      if (activeProviderRef.current !== eth || epoch !== sessionEpochRef.current) return;
       setChainId(activeChainId);
     };
 
@@ -499,26 +593,23 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const err = switchError as { code?: number };
       // Chain not added — try adding it
       if (err.code === 4902) {
-        const chain = SUPPORTED_CHAINS[targetChainId];
-        if (chain) {
-          try {
-            await eth.request({
-              method: 'wallet_addEthereumChain',
-              params: [
-                {
-                  chainId: hexChainId,
-                  chainName: chain.name,
-                  rpcUrls: [chain.rpcUrl],
-                  blockExplorerUrls: [chain.explorerUrl],
-                  nativeCurrency: chain.nativeCurrency,
-                },
-              ],
-            });
-            // Adding a chain does not always switch the wallet onto it.
-            await applyActiveChain();
-          } catch (addError) {
-            console.error('Failed to add chain:', addError);
-          }
+        try {
+          await eth.request({
+            method: 'wallet_addEthereumChain',
+            params: [
+              {
+                chainId: hexChainId,
+                chainName: chain.name,
+                rpcUrls: [chain.rpcUrl],
+                blockExplorerUrls: [chain.explorerUrl],
+                nativeCurrency: chain.nativeCurrency,
+              },
+            ],
+          });
+          // Adding a chain does not always switch the wallet onto it.
+          await applyActiveChain();
+        } catch (addError) {
+          console.error('Failed to add chain:', addError);
         }
       } else {
         console.error('Failed to switch chain:', switchError);
@@ -530,7 +621,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const switchNetwork = useCallback(
     (newNetwork: string) => {
       const targetChainId = networkNameToChainId(newNetwork);
-      void switchChainInternal(targetChainId);
+      if (targetChainId !== null) void switchChainInternal(targetChainId);
     },
     [switchChainInternal]
   );
@@ -554,8 +645,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           walletModalOpen,
           hasWallet,
           walletError,
-          discoveredWallets,
+          walletOptions,
           setWalletModalOpen,
+          refreshWallets,
           connectWallet,
           disconnectWallet,
           clearWalletError,
@@ -574,7 +666,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           walletModalOpen,
           hasWallet,
           walletError,
-          discoveredWallets,
+          walletOptions,
+          refreshWallets,
           connectWallet,
           disconnectWallet,
           clearWalletError,
