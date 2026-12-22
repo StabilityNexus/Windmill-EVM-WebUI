@@ -104,3 +104,11 @@ export const STATS: Stat[] = [
   },
 ];
 
+// ─── Wallet Messages ────────────────────────────────────────────
+
+export const WALLET_MESSAGES = {
+  noWalletSwitch:
+    'No Web3 wallet detected. Please install a wallet extension to switch networks.',
+  dismissError: 'Dismiss error',
+} as const;
+

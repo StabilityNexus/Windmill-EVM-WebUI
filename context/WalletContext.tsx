@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } from '@/lib/contractConfig';
+import { WALLET_MESSAGES } from '@/utils/constants';
 
 // ─── EIP-1193 Provider interface ────────────────────────────────────
 interface EthereumProvider {
@@ -128,6 +129,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     const handleAccountsChanged = (accounts: unknown) => {
       const accts = accounts as string[];
+      setWalletError(null);
       if (accts.length === 0) {
         setIsConnected(false);
         setFullAddress(null);
@@ -140,6 +142,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     const handleChainChanged = (newChainId: unknown) => {
       const id = parseInt(newChainId as string, 16);
+      setWalletError(null);
       setChainId(id);
     };
 
@@ -201,24 +204,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setIsConnected(false);
     setFullAddress(null);
     setChainId(null);
+    setWalletError(null);
   }, []);
 
-  // ── Switch Network (by name — for navbar dropdown) ────────────────
-  const switchNetwork = useCallback(
-    (newNetwork: string) => {
-      const targetChainId = networkNameToChainId(newNetwork);
-      switchChainInternal(targetChainId);
-    },
-    []
-  );
-
   // ── Switch Chain (by chainId) ─────────────────────────────────────
-  const switchChainInternal = async (targetChainId: number) => {
+  const switchChain = useCallback(async (targetChainId: number) => {
+    setWalletError(null);
+
     const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
     if (!eth) {
-      setWalletError(
-        'No Web3 wallet detected. Please install a wallet extension to switch networks.'
-      );
+      setWalletError(WALLET_MESSAGES.noWalletSwitch);
       return;
     }
 
@@ -229,6 +224,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         method: 'wallet_switchEthereumChain',
         params: [{ chainId: hexChainId }],
       });
+      setWalletError(null);
       setChainId(targetChainId);
     } catch (switchError: unknown) {
       const err = switchError as { code?: number };
@@ -249,6 +245,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 },
               ],
             });
+            setWalletError(null);
             setChainId(targetChainId);
           } catch (addError) {
             console.error('Failed to add chain:', addError);
@@ -258,11 +255,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         console.error('Failed to switch chain:', switchError);
       }
     }
-  };
-
-  const switchChain = useCallback(async (targetChainId: number) => {
-    await switchChainInternal(targetChainId);
   }, []);
+
+  // ── Switch Network (by name — for navbar dropdown) ────────────────
+  const switchNetwork = useCallback(
+    (newNetwork: string) => {
+      const targetChainId = networkNameToChainId(newNetwork);
+      void switchChain(targetChainId);
+    },
+    [switchChain]
+  );
 
   // ── Context Value ─────────────────────────────────────────────────
   return (
