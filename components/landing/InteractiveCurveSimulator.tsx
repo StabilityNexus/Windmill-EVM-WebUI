@@ -216,7 +216,6 @@ export default function InteractiveCurveSimulator() {
                       cy={getY(buyStart + buySlope * crossingTime)}
                       r="4.5"
                       fill="#FFC517"
-                      className="animate-pulse"
                     />
                   </g>
                 )}
