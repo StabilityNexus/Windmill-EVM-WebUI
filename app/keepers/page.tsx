@@ -4,13 +4,14 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import WalletModal from '@/components/wallet/WalletModal';
 import { useScrollRevealChildren } from '@/hooks/useScrollReveal';
 import { useContract } from '@/hooks/useContract';
+import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { Monitor, Activity, Zap, CheckCircle2, Percent, Fuel, Search, RefreshCw, Play, Square, Terminal, Loader2 } from 'lucide-react';
 import CodeBlock from '@/components/ui/CodeBlock';
 
-const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true';
-
 // ── Keeper Bot Panel (local process control) ────────────────────────────
 function KeeperBotPanel() {
+  const apiAvailable = useKeeperApiAvailable();
+  const serverUnavailable = apiAvailable === false;
   const [running, setRunning] = useState(false);
   const [pid, setPid] = useState<number | null>(null);
   const [startedAt, setStartedAt] = useState<string | null>(null);
@@ -27,7 +28,7 @@ function KeeperBotPanel() {
 
   // Poll status + logs
   const fetchStatus = useCallback(async () => {
-    if (IS_STATIC_EXPORT) return;
+    if (apiAvailable !== true) return;
 
     try {
       const res = await fetch('/api/keeper');
@@ -40,27 +41,28 @@ function KeeperBotPanel() {
     } catch {
       // network blip — ignore
     }
-  }, []);
+  }, [apiAvailable]);
 
   // Initial fetch on mount
   useEffect(() => {
-    if (IS_STATIC_EXPORT) return;
+    if (apiAvailable !== true) return;
     fetchStatus();
-  }, [fetchStatus]);
+  }, [apiAvailable, fetchStatus]);
 
   // Poll every 2s while running
   useEffect(() => {
-    if (!polling) return;
+    if (!polling || apiAvailable !== true) return;
     const interval = setInterval(fetchStatus, 2000);
     return () => clearInterval(interval);
-  }, [polling, fetchStatus]);
+  }, [apiAvailable, polling, fetchStatus]);
 
   // Start polling when running
   useEffect(() => {
-    setPolling(running);
-  }, [running]);
+    setPolling(apiAvailable === true && running);
+  }, [apiAvailable, running]);
 
   const handleStart = async () => {
+    if (apiAvailable !== true) return;
     setLoading(true);
     setError(null);
     try {
@@ -86,6 +88,7 @@ function KeeperBotPanel() {
   };
 
   const handleStop = async () => {
+    if (apiAvailable !== true) return;
     setLoading(true);
     setError(null);
     try {
@@ -132,7 +135,7 @@ function KeeperBotPanel() {
 
         {/* Status badge */}
         <div className="flex items-center gap-2">
-          {IS_STATIC_EXPORT ? (
+          {serverUnavailable ? (
             <span className="flex items-center gap-1.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider bg-amber-50 dark:bg-amber-950/60 px-3 py-1.5 rounded-full">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               Server Required
@@ -169,7 +172,7 @@ function KeeperBotPanel() {
         </div>
       )}
 
-      {IS_STATIC_EXPORT ? (
+      {serverUnavailable ? (
         <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           Keeper process controls require a server deployment. You can still run a keeper using the guide below.
         </p>
@@ -179,7 +182,7 @@ function KeeperBotPanel() {
         {!running ? (
           <button
             onClick={handleStart}
-            disabled={loading}
+            disabled={loading || apiAvailable !== true}
             className="flex items-center gap-2 px-6 py-3 rounded-xl bg-black dark:bg-white text-white dark:text-black text-sm font-bold hover:bg-neutral-800 dark:hover:bg-neutral-200 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
           >
             {loading ? (
@@ -192,7 +195,7 @@ function KeeperBotPanel() {
         ) : (
           <button
             onClick={handleStop}
-            disabled={loading}
+            disabled={loading || apiAvailable !== true}
             className="flex items-center gap-2 px-6 py-3 rounded-xl bg-red-600 text-white text-sm font-bold hover:bg-red-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
           >
             {loading ? (
@@ -206,6 +209,7 @@ function KeeperBotPanel() {
 
         <button
           onClick={fetchStatus}
+          disabled={apiAvailable !== true}
           className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 text-sm font-medium hover:border-neutral-300 dark:hover:border-neutral-600 hover:text-black dark:hover:text-white transition-all cursor-pointer"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -246,6 +250,8 @@ function KeeperBotPanel() {
 
 export default function KeepersPage() {
   const containerRef = useScrollRevealChildren<HTMLDivElement>({ threshold: 0.1 });
+  const apiAvailable = useKeeperApiAvailable();
+  const serverUnavailable = apiAvailable === false;
   const [activeSection, setActiveSection] = useState<'monitor' | 'guide'>('monitor');
 
   // ── Live Keeper State & Contract Events ──────────────────────────────
@@ -259,7 +265,7 @@ export default function KeepersPage() {
 
   // Poll keeper status from API
   useEffect(() => {
-    if (IS_STATIC_EXPORT) return;
+    if (apiAvailable !== true) return;
 
     const checkKeeperStatus = async () => {
       try {
@@ -278,7 +284,7 @@ export default function KeepersPage() {
     checkKeeperStatus();
     const timer = setInterval(checkKeeperStatus, 3000);
     return () => clearInterval(timer);
-  }, []);
+  }, [apiAvailable]);
 
   // Fetch on-chain orders & match events
   useEffect(() => {
@@ -332,7 +338,7 @@ export default function KeepersPage() {
 
   // Dynamic Statistics
   const dynamicKeeperStats = [
-    { label: 'Keeper Process', value: IS_STATIC_EXPORT ? 'Server required' : keeperRunning ? 'Running' : 'Stopped', icon: Monitor, highlight: keeperRunning },
+    { label: 'Keeper Process', value: serverUnavailable ? 'Server required' : keeperRunning ? 'Running' : 'Stopped', icon: Monitor, highlight: keeperRunning },
     { label: 'Network Node', value: isReady ? 'Connected' : 'Ready', icon: Activity },
     { label: 'Sweep Latency', value: '15s Loop', icon: Zap },
     { label: 'Contract Orders', value: totalOrders !== null ? totalOrders.toString() : '0', icon: CheckCircle2 },
