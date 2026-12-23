@@ -412,6 +412,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const savedId = readSavedWalletId();
     if (!savedId) return;
 
+    // A legacy provider has no stable identity across reloads. Restoring
+    // "injected" would attach to whichever extension now owns window.ethereum.
+    if (savedId === INJECTED_WALLET_ID) {
+      writeSavedWalletId(null);
+      return;
+    }
+
     const resolved = resolveWallet(savedId, discoveredWalletsRef.current, getInjectedProvider());
     // The saved wallet may still announce later; try again then.
     if (!resolved.ok) return;
@@ -538,14 +545,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (pendingConnectRef.current === walletId) return;
 
     setWalletError(null);
+    // Any explicit choice cancels a restore, including a wallet that is unavailable.
+    userActedRef.current = true;
     const resolved = resolveWallet(walletId, discoveredWalletsRef.current, getInjectedProvider());
     if (!resolved.ok) {
+      operationRef.current += 1;
       setWalletError(resolved.error);
       return;
     }
 
     // Invalidate any in-flight restore or older connect before prompting.
-    userActedRef.current = true;
     const op = ++operationRef.current;
     const eth = resolved.provider;
     pendingConnectRef.current = walletId;
