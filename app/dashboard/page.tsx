@@ -108,12 +108,19 @@ function formatOrderPrice(order: Order, value: number): string {
 }
 
 export default function DashboardPage() {
-  const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
-  const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const { chainId } = useWallet();
+  const { contractAddress } = useContract();
   const deploymentId = useMemo(
     () => (chainId && contractAddress ? `${chainId}:${contractAddress.toLowerCase()}` : null),
     [chainId, contractAddress]
   );
+
+  return <DashboardPageContent key={deploymentId ?? 'none'} deploymentId={deploymentId} />;
+}
+
+function DashboardPageContent({ deploymentId }: { deploymentId: string | null }) {
+  const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
+  const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
 
   // ── Form State ────────────────────────────────────────────────────
   const [orderType, setOrderType] = useState<'Buy' | 'Sell'>('Buy');
@@ -148,20 +155,17 @@ export default function DashboardPage() {
   // Auto-match is permanently and strictly active
   const [matchingPairKeys, setMatchingPairKeys] = useState<Set<string>>(new Set());
   const inFlightMatchesRef = useRef<Set<string>>(new Set());
-  const ordersRef = useRef<Order[]>([]);
-  ordersRef.current = orders;
+  const ordersRef = useRef<Order[]>(orders);
   const deploymentIdRef = useRef<string | null>(deploymentId);
-  deploymentIdRef.current = deploymentId;
   const [cancellingOrderIds, setCancellingOrderIds] = useState<Set<number>>(new Set());
   const cancellingOrderIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
-    setOrders([]);
-    setSettledHistory([]);
-    setTotalOrders(null);
-    setIsPaused(false);
-    setMatchingPairKeys(new Set());
-    inFlightMatchesRef.current.clear();
+    ordersRef.current = orders;
+  }, [orders]);
+
+  useEffect(() => {
+    deploymentIdRef.current = deploymentId;
   }, [deploymentId]);
 
   // ── Available tokens for current chain ────────────────────────────
