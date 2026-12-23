@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
+import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
 import {
   currentPriceRay,
@@ -60,7 +61,35 @@ interface SettledMatch {
   keeper: string;
 }
 
-const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true';
+function parseRay(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === '') return 0;
+  try {
+    const str = typeof raw === 'object' && raw !== null ? raw.toString() : String(raw);
+    const big = BigInt(str);
+    if (big === BigInt(0)) return 0;
+    const sign = big < BigInt(0) ? BigInt(-1) : BigInt(1);
+    const absBig = big < BigInt(0) ? -big : big;
+    const scale18 = BigInt('1000000000000000000');
+    const whole = absBig / scale18;
+    const rem = absBig % scale18;
+    const num = (Number(whole) / 1e9 + Number(rem) / 1e27) * Number(sign);
+    return Math.round(num * 1e8) / 1e8;
+  } catch {
+    return Number(raw) / 1e27 || 0;
+  }
+}
+
+function toRayString(val: number): string {
+  if (!val || isNaN(val)) return '0';
+  const isNeg = val < 0;
+  const absVal = Math.abs(val);
+  const str = absVal.toFixed(9);
+  const [intPart, decPart] = str.split('.');
+  const scale27 = BigInt('1000000000000000000000000000');
+  const scale18 = BigInt('1000000000000000000');
+  const combined = BigInt(intPart) * scale27 + BigInt(decPart) * scale18;
+  return (isNeg ? '-' : '') + combined.toString();
+}
 
 function formatUnitsExact(raw: bigint, decimals: number): string {
   const base = BigInt(10) ** BigInt(decimals);
@@ -121,6 +150,7 @@ export default function DashboardPage() {
 function DashboardPageContent({ deploymentId }: { deploymentId: string | null }) {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
   const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const keeperApiAvailable = useKeeperApiAvailable();
 
   // ── Form State ────────────────────────────────────────────────────
   const [orderType, setOrderType] = useState<'Buy' | 'Sell'>('Buy');
@@ -795,7 +825,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
   // ── Real On-Chain Match Orders Handler ─────────────────────────────
   const handleExecuteMatch = useCallback(
     async (buyOrderId: number, sellOrderId: number) => {
-      if (IS_STATIC_EXPORT && (!isConnected || !isReady)) return;
+      if (keeperApiAvailable !== true && (!isConnected || !isReady)) return;
 
       const activeDeployment = deploymentIdRef.current;
       const buyOrder = ordersRef.current.find((order) => order.id === buyOrderId);
@@ -824,7 +854,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
         let matchedSuccess = false;
 
         // 1. Attempt autonomous keeper backend settlement when a server is available.
-        if (!IS_STATIC_EXPORT) {
+        if (keeperApiAvailable === true) {
           try {
             const res = await fetch('/api/keeper', {
               method: 'POST',
@@ -881,7 +911,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, writeContract, waitForReceipt, fetchOnChainData]
+    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──
