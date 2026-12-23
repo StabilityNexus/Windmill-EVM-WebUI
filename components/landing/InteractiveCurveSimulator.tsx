@@ -5,10 +5,12 @@ import { Play, Pause, RotateCcw, Zap, TrendingDown, TrendingUp, Info } from 'luc
 
 export default function InteractiveCurveSimulator() {
   // ── Simulator Parameters ───────────────────────────────────────────
-  const [buyStart, setBuyStart] = useState<number>(3300);
-  const [buySlope, setBuySlope] = useState<number>(-0.8);
-  const [sellStart, setSellStart] = useState<number>(2700);
-  const [sellSlope, setSellSlope] = useState<number>(0.6);
+  // Buy bids rise over time and sell asks fall, so the curves converge and
+  // match once BuyPrice(t) >= SellPrice(t).
+  const [buyStart, setBuyStart] = useState<number>(2700);
+  const [buySlope, setBuySlope] = useState<number>(0.8);
+  const [sellStart, setSellStart] = useState<number>(3300);
+  const [sellSlope, setSellSlope] = useState<number>(-0.6);
   const [time, setTime] = useState<number>(0); // 0 to 600 seconds
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(5); // 1x, 5x, 10x
@@ -51,14 +53,14 @@ export default function InteractiveCurveSimulator() {
   const currentSellPrice = Math.max(100, Math.round((sellStart + sellSlope * time) * 100) / 100);
 
   // Cross check: Buy price >= Sell price
-  const isMatchable = currentBuyPrice <= currentSellPrice ? false : true;
+  const isMatchable = currentBuyPrice >= currentSellPrice;
   const settlementPrice = Math.round(((currentBuyPrice + currentSellPrice) / 2) * 100) / 100;
   const keeperFee = Math.round((settlementPrice * 0.001) * 1000) / 1000;
 
   // Find exact crossing time
   const crossingTime = useMemo(() => {
-    const diff = buyStart - sellStart;
-    const slopeDiff = sellSlope - buySlope;
+    const diff = sellStart - buyStart;
+    const slopeDiff = buySlope - sellSlope;
     if (slopeDiff <= 0) return null;
     const t = diff / slopeDiff;
     return t > 0 && t <= maxTime ? Math.round(t) : null;
@@ -330,7 +332,7 @@ export default function InteractiveCurveSimulator() {
             <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-800/50 border border-neutral-100 dark:border-neutral-800 flex flex-col gap-3">
               <div className="flex justify-between items-center text-xs">
                 <span className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
-                  <TrendingDown className="w-3.5 h-3.5" /> Buy Bid Price:
+                  <TrendingUp className="w-3.5 h-3.5" /> Buy Bid Price:
                 </span>
                 <span className="font-mono font-bold text-black dark:text-white text-sm">
                   ${currentBuyPrice.toFixed(2)}
@@ -338,7 +340,7 @@ export default function InteractiveCurveSimulator() {
               </div>
               <div className="flex justify-between items-center text-xs">
                 <span className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400">
-                  <TrendingUp className="w-3.5 h-3.5" /> Sell Ask Price:
+                  <TrendingDown className="w-3.5 h-3.5" /> Sell Ask Price:
                 </span>
                 <span className="font-mono font-bold text-black dark:text-white text-sm">
                   ${currentSellPrice.toFixed(2)}
@@ -372,8 +374,8 @@ export default function InteractiveCurveSimulator() {
                 </div>
                 <input
                   type="range"
-                  min="3000"
-                  max="3600"
+                  min="2400"
+                  max="3000"
                   step="50"
                   value={buyStart}
                   onChange={(e) => setBuyStart(Number(e.target.value))}
@@ -384,13 +386,13 @@ export default function InteractiveCurveSimulator() {
               {/* Buy Slope Slider */}
               <div className="flex flex-col gap-1">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-neutral-600 dark:text-neutral-400">Buy Slope (s &lt; 0):</span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{buySlope} /s</span>
+                  <span className="text-neutral-600 dark:text-neutral-400">Buy Slope (s &gt; 0):</span>
+                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">+{buySlope} /s</span>
                 </div>
                 <input
                   type="range"
-                  min="-2"
-                  max="-0.1"
+                  min="0.1"
+                  max="2"
                   step="0.1"
                   value={buySlope}
                   onChange={(e) => setBuySlope(Number(e.target.value))}
@@ -406,8 +408,8 @@ export default function InteractiveCurveSimulator() {
                 </div>
                 <input
                   type="range"
-                  min="2400"
-                  max="3000"
+                  min="3000"
+                  max="3600"
                   step="50"
                   value={sellStart}
                   onChange={(e) => setSellStart(Number(e.target.value))}
@@ -418,13 +420,13 @@ export default function InteractiveCurveSimulator() {
               {/* Sell Slope Slider */}
               <div className="flex flex-col gap-1">
                 <div className="flex justify-between text-[11px]">
-                  <span className="text-neutral-600 dark:text-neutral-400">Sell Slope (s &gt; 0):</span>
-                  <span className="font-mono font-bold text-blue-600 dark:text-blue-400">+{sellSlope} /s</span>
+                  <span className="text-neutral-600 dark:text-neutral-400">Sell Slope (s &lt; 0):</span>
+                  <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{sellSlope} /s</span>
                 </div>
                 <input
                   type="range"
-                  min="0.1"
-                  max="2"
+                  min="-2"
+                  max="-0.1"
                   step="0.1"
                   value={sellSlope}
                   onChange={(e) => setSellSlope(Number(e.target.value))}

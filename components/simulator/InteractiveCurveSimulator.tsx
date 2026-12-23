@@ -114,8 +114,11 @@ export default function InteractiveCurveSimulator() {
   // When buyer's bid meets or exceeds seller's asking price, keepers can match.
   const isMatchable = currentBuyPrice >= currentSellPrice;
 
-  const settlementPrice = crossingPrice ?? Math.round(((currentBuyPrice + currentSellPrice) / 2) * 100) / 100;
+  // Settlement is the midpoint of the buy and sell prices at the current timestamp.
+  const settlementPrice = Math.round(((currentBuyPrice + currentSellPrice) / 2) * 100) / 100;
   const keeperFee = Math.round((settlementPrice * 0.001) * 1000) / 1000;
+  // At the crossing both prices are equal, so the midpoint is the crossing price.
+  const crossingKeeperFee = crossingPrice !== null ? Math.round(crossingPrice * 0.001 * 1000) / 1000 : null;
   const currentSpread = Math.max(0, Math.round((currentSellPrice - currentBuyPrice) * 100) / 100);
 
   // Generate SVG paths with smooth resolution
@@ -413,7 +416,7 @@ export default function InteractiveCurveSimulator() {
           <div className="p-4.5 rounded-2xl bg-neutral-50 dark:bg-neutral-950/60 border border-black/5 dark:border-white/10 flex flex-col gap-3">
             <div className="flex justify-between items-center text-xs">
               <span className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
-                <TrendingDown className="w-3.5 h-3.5" /> Buy Bid Price:
+                <TrendingUp className="w-3.5 h-3.5" /> Buy Bid Price:
               </span>
               <span className="font-mono font-bold text-black dark:text-white text-sm">
                 ${currentBuyPrice.toFixed(2)}
@@ -422,7 +425,7 @@ export default function InteractiveCurveSimulator() {
 
             <div className="flex justify-between items-center text-xs">
               <span className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400">
-                <TrendingUp className="w-3.5 h-3.5" /> Sell Ask Price:
+                <TrendingDown className="w-3.5 h-3.5" /> Sell Ask Price:
               </span>
               <span className="font-mono font-bold text-black dark:text-white text-sm">
                 ${currentSellPrice.toFixed(2)}
@@ -620,7 +623,7 @@ export default function InteractiveCurveSimulator() {
                 Keepers scan for <code className="px-1 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200">BuyPrice(t) ≥ SellPrice(t)</code>. At{' '}
                 <strong className="text-neutral-900 dark:text-neutral-100">t = {crossingTime !== null ? `${crossingTime}s` : 'N/A'}</strong>, prices cross at{' '}
                 <strong className="text-neutral-900 dark:text-neutral-100">${crossingPrice?.toFixed(2) ?? '3,000.00'}</strong>. The keeper executes the atomic swap on-chain
-                (+${keeperFee.toFixed(3)} bounty) and <strong className="text-neutral-900 dark:text-neutral-100">the curves stop moving once settled</strong>.
+                (+${(crossingKeeperFee ?? keeperFee).toFixed(3)} bounty) and <strong className="text-neutral-900 dark:text-neutral-100">the curves stop moving once settled</strong>.
               </p>
             </div>
           </div>

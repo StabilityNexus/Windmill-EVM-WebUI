@@ -103,11 +103,6 @@ function getPriceUnit(isBuy: boolean, tokenInSymbol: string, tokenOutSymbol: str
     : `${tokenInSymbol}/${tokenOutSymbol}`;
 }
 
-function setSlopeDirection(value: string, negative: boolean): string {
-  const magnitude = value.trim().replace(/^[+-]/, '');
-  if (!magnitude) return value;
-  return negative ? `-${magnitude}` : magnitude;
-}
 
 function formatOrderPrice(order: Order, value: number): string {
   return `${formatPrice(value)} ${getPriceUnit(
@@ -138,10 +133,10 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
   const [tokenIn, setTokenIn] = useState('WETH');
   const [tokenOut, setTokenOut] = useState('USDC');
   const [amount, setAmount] = useState<string>('1');
-  const [startPrice, setStartPrice] = useState('3000');
-  const [slope, setSlope] = useState('-0.2');
-  const [minPrice, setMinPrice] = useState('0');
-  const [maxPrice, setMaxPrice] = useState('0');
+  const [startPrice, setStartPrice] = useState<number>(3000);
+  const [slope, setSlope] = useState<number>(0.2);
+  const [minPrice, setMinPrice] = useState<number>(0);
+  const [maxPrice, setMaxPrice] = useState<number>(0);
   const [expiry, setExpiry] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [txStatus, setTxStatus] = useState<string | null>(null);
@@ -1069,7 +1064,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   type="button"
                   onClick={() => {
                     setOrderType('Buy');
-                    setSlope((value) => setSlopeDirection(value, true));
+                    if (slope < 0) setSlope(Math.abs(slope));
                   }}
                   className={`flex-1 py-2 text-center rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                     orderType === 'Buy'
@@ -1077,13 +1072,13 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                       : 'text-neutral-500 hover:text-black dark:hover:text-white'
                   }`}
                 >
-                  Buy Order (s &lt; 0)
+                  Buy Order (s &gt; 0)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setOrderType('Sell');
-                    setSlope((value) => setSlopeDirection(value, false));
+                    if (slope > 0) setSlope(-Math.abs(slope));
                   }}
                   className={`flex-1 py-2 text-center rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                     orderType === 'Sell'
@@ -1091,7 +1086,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                       : 'text-neutral-500 hover:text-black dark:hover:text-white'
                   }`}
                 >
-                  Sell Order (s &gt; 0)
+                  Sell Order (s &lt; 0)
                 </button>
               </div>
 
@@ -1205,7 +1200,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   min="0"
                   required
                   value={startPrice}
-                  onChange={(e) => setStartPrice(e.target.value)}
+                  onChange={(e) => setStartPrice(Number(e.target.value))}
                   className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                   placeholder="3000"
                 />
@@ -1224,12 +1219,12 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   max={formMaxSlope}
                   required
                   value={slope}
-                  onChange={(e) => setSlope(e.target.value)}
+                  onChange={(e) => setSlope(Number(e.target.value))}
                   className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
-                  placeholder="-0.2"
+                  placeholder="0.2"
                 />
                 <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-normal normal-case mt-0.5">
-                  Negative for Buys (descending bid), positive for Sells (increasing ask).
+                  Positive for Buys (increasing bid), negative for Sells (decreasing ask).
                 </span>
                 {formMaxSlope !== undefined && (
                   <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-normal normal-case">
@@ -1250,7 +1245,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                     step="any"
                     min="0"
                     value={minPrice}
-                    onChange={(e) => setMinPrice(e.target.value)}
+                    onChange={(e) => setMinPrice(Number(e.target.value))}
                     className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                     placeholder="0"
                   />
@@ -1265,7 +1260,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                     step="any"
                     min="0"
                     value={maxPrice}
-                    onChange={(e) => setMaxPrice(e.target.value)}
+                    onChange={(e) => setMaxPrice(Number(e.target.value))}
                     className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                     placeholder="0"
                   />
