@@ -298,14 +298,6 @@ export default function InteractiveCurveSimulator() {
                     strokeDasharray="3 3"
                     className="opacity-80"
                   />
-                  {/* Outer pulse circle */}
-                  <circle
-                    cx={getSvgX(crossingTime)}
-                    cy={getSvgY(crossingPrice ?? 3000)}
-                    r="8"
-                    fill="#FFC517"
-                    className="opacity-25 animate-ping"
-                  />
                   {/* Center intersection dot */}
                   <circle
                     cx={getSvgX(crossingTime)}

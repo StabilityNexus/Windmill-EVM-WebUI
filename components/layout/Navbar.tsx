@@ -19,6 +19,11 @@ import {
 } from '@/components/ui/resizable-navbar';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 
+const focusRingClass =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-neutral-500 dark:focus-visible:ring-offset-neutral-950';
+
+const desktopPillBase = `inline-flex h-8 items-center justify-center rounded-full px-3.5 text-xs font-bold whitespace-nowrap transition-colors ${focusRingClass}`;
+
 export default function Navbar() {
   const {
     isConnected,
@@ -40,6 +45,7 @@ export default function Navbar() {
 
   const networks = ['Localhost', 'Sepolia', 'Ethereum', 'Base', 'Polygon', 'BSC', 'ETC'];
   const connectedNetworkLabel = chainId !== null ? network : 'Unknown';
+  const networkDotClass = chainId !== null ? 'bg-emerald-500' : 'bg-amber-400';
 
   useEffect(() => {
     if (!networkDropdownOpen) return;
@@ -108,15 +114,13 @@ export default function Navbar() {
                 <div className="relative" ref={networkDropdownRef}>
                   <button
                     type="button"
+                    aria-expanded={networkDropdownOpen}
                     onClick={() => setNetworkDropdownOpen(!networkDropdownOpen)}
-                    className="flex max-w-[110px] items-center gap-1 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[10px] font-bold hover:bg-neutral-100 transition-colors uppercase tracking-wider text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 cursor-pointer 2xl:max-w-none 2xl:gap-1.5 2xl:px-3 2xl:text-[10px]"
+                    className={`${desktopPillBase} max-w-[130px] gap-2 border border-neutral-200 bg-neutral-100 uppercase tracking-wider text-black hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 cursor-pointer 2xl:max-w-none`}
                   >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        chainId !== null ? 'bg-emerald-500' : 'bg-amber-400'
-                      }`}
-                    />
-                    <span className="truncate">{connectedNetworkLabel}</span> ▾
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${networkDotClass}`} />
+                    <span className="truncate">{connectedNetworkLabel}</span>
+                    <span aria-hidden="true" className="text-[10px] leading-none">▾</span>
                   </button>
                   {networkDropdownOpen && (
                     <div className="absolute right-0 mt-2 w-32 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-2xl z-50 dark:border-neutral-800 dark:bg-neutral-900">
@@ -128,7 +132,7 @@ export default function Navbar() {
                             switchNetwork(net);
                             setNetworkDropdownOpen(false);
                           }}
-                          className="w-full text-left rounded-xl px-3 py-1.5 text-[10px] font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800 text-black dark:text-white transition-colors cursor-pointer"
+                          className={`w-full text-left rounded-xl px-3 py-1.5 text-[10px] font-semibold hover:bg-neutral-50 dark:hover:bg-neutral-800 text-black dark:text-white transition-colors cursor-pointer ${focusRingClass}`}
                         >
                           {net}
                         </button>
@@ -141,7 +145,7 @@ export default function Navbar() {
                 <NavbarButton
                   onClick={disconnectWallet}
                   variant="dark"
-                  className="rounded-full !px-4 !py-2 text-xs font-bold text-white bg-black hover:bg-neutral-800 transition-colors border-none 2xl:!px-5"
+                  className={`${desktopPillBase} !px-3.5 !py-0 border-none bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 2xl:!px-4`}
                 >
                   {address}
                 </NavbarButton>
@@ -150,7 +154,7 @@ export default function Navbar() {
               <NavbarButton
                 onClick={() => setWalletModalOpen(true)}
                 variant="dark"
-                className="rounded-full !px-5 !py-2 text-xs font-bold text-white bg-black hover:bg-neutral-800 transition-all duration-300 border-none shadow-sm"
+                className={`${desktopPillBase} !px-3.5 !py-0 border-none bg-black text-white shadow-sm hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 2xl:!px-4`}
               >
                 Connect Wallet
               </NavbarButton>
@@ -224,11 +228,13 @@ export default function Navbar() {
                       aria-expanded={mobileNetworkDropdownOpen}
                       aria-controls="mobile-network-options"
                       onClick={() => setMobileNetworkDropdownOpen((open) => !open)}
-                      className="flex w-full items-center justify-between text-xs font-bold text-black dark:text-white border border-neutral-100 dark:border-neutral-800 rounded-xl px-4 py-2.5 bg-neutral-50 dark:bg-neutral-800/60 cursor-pointer"
+                      className={`flex h-10 w-full items-center justify-between rounded-full border border-neutral-200 bg-neutral-100 px-4 text-xs font-bold text-black transition-colors hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-white dark:hover:bg-neutral-800 cursor-pointer ${focusRingClass}`}
                     >
                       <span>Network</span>
-                      <span className="text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                        {connectedNetworkLabel} <span aria-hidden="true">▾</span>
+                      <span className="inline-flex items-center gap-2 uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${networkDotClass}`} />
+                        <span>{connectedNetworkLabel}</span>
+                        <span aria-hidden="true" className="text-[10px] leading-none">▾</span>
                       </span>
                     </button>
                     {mobileNetworkDropdownOpen && (
@@ -249,7 +255,7 @@ export default function Navbar() {
                               switchNetwork(net);
                               setMobileNetworkDropdownOpen(false);
                             }}
-                            className="rounded-lg px-3 py-2 text-left text-xs font-semibold text-black hover:bg-neutral-50 dark:text-white dark:hover:bg-neutral-800 cursor-pointer"
+                            className={`rounded-lg px-3 py-2 text-left text-xs font-semibold text-black hover:bg-neutral-50 dark:text-white dark:hover:bg-neutral-800 transition-colors cursor-pointer ${focusRingClass}`}
                           >
                             {net}
                           </button>
@@ -264,7 +270,7 @@ export default function Navbar() {
                       setMobileNetworkDropdownOpen(false);
                     }}
                     variant="dark"
-                    className="w-full text-center py-2.5 rounded-xl text-xs"
+                    className={`inline-flex h-10 w-full items-center justify-center rounded-full !px-4 !py-0 text-xs font-bold transition-colors border-none bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 ${focusRingClass}`}
                   >
                     Disconnect {address}
                   </NavbarButton>
@@ -277,7 +283,7 @@ export default function Navbar() {
                     setMobileNetworkDropdownOpen(false);
                   }}
                   variant="dark"
-                  className="w-full text-center py-2.5 rounded-xl text-xs"
+                  className={`inline-flex h-10 w-full items-center justify-center rounded-full !px-4 !py-0 text-xs font-bold transition-colors border-none bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 ${focusRingClass}`}
                 >
                   Connect Wallet
                 </NavbarButton>
