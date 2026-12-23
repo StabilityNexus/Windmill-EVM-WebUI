@@ -46,7 +46,8 @@ function expandScientificNotation(value: string): string {
   return `${sign}${digits.slice(0, decimalIndex)}.${digits.slice(decimalIndex)}`;
 }
 
-export function normalizeOptionalPrice(value: string): string {
+export function normalizeOptionalPrice(value: string | number): string {
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '0';
   return value.trim() === '' ? '0' : value;
 }
 
