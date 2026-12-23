@@ -176,7 +176,7 @@ function KeeperBotPanel() {
         <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
           <p className="font-semibold mb-1">Keeper API not loaded</p>
           <p className="text-xs leading-relaxed">
-            To enable these controls, run the app with the Next.js server (<code className="font-mono bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run dev</code> or <code className="font-mono bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run start</code>) so <code className="font-mono bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">/api/keeper</code> is available, or follow the CLI keeper setup guide below.
+            To enable these controls, run the app with the Next.js server (<code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run dev</code> or <code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run start</code>) so <code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">/api/keeper</code> is available, or follow the CLI keeper setup guide below.
           </p>
         </div>
       )}
