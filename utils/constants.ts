@@ -109,6 +109,23 @@ export const STATS: Stat[] = [
 export const WALLET_MESSAGES = {
   noWalletSwitch:
     'No Web3 wallet detected. Please install a wallet extension to switch networks.',
+  switchRejected: 'Network switch was rejected in your wallet.',
+  switchPending:
+    'A network switch request is already pending. Please check your wallet extension.',
+  switchFailed: 'Failed to switch network. Please try again.',
+  chainVerifyFailed:
+    'Could not confirm the active wallet network. Please check your wallet.',
+  switchMismatch: (networkName: string) =>
+    `Wallet did not switch to ${networkName}. Please switch networks in your wallet.`,
+  addRejected: (networkName: string) =>
+    `Adding ${networkName} network was rejected in your wallet.`,
+  addFailed: (networkName: string) =>
+    `Failed to add ${networkName} network to your wallet.`,
+  addSwitchRejected: (networkName: string) =>
+    `${networkName} was added, but switching to it was rejected in your wallet.`,
+  addedNotSwitched: (networkName: string) =>
+    `${networkName} was added, but your wallet did not switch to it. Please switch to ${networkName} manually.`,
+  unsupportedNetwork: 'The selected network is not supported.',
   dismissError: 'Dismiss error',
 } as const;
 

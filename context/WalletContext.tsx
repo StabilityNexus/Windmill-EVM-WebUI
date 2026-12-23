@@ -56,11 +56,32 @@ function chainIdToNetworkName(chainId: number): string {
   return chain?.shortName || `Chain ${chainId}`;
 }
 
-function networkNameToChainId(name: string): number {
+function networkNameToChainId(name: string): number | null {
   const entry = Object.values(SUPPORTED_CHAINS).find(
     (c) => c.shortName.toLowerCase() === name.toLowerCase() || c.name.toLowerCase() === name.toLowerCase()
   );
-  return entry?.chainId ?? DEFAULT_CHAIN_ID;
+  return entry?.chainId ?? null;
+}
+
+function getWalletErrorDetails(err: unknown): { code?: number; message?: string } {
+  if (typeof err !== 'object' || err === null) return {};
+  const e = err as {
+    code?: unknown;
+    message?: unknown;
+    data?: { originalError?: { code?: unknown } };
+  };
+  const rawCode = e.code ?? e.data?.originalError?.code;
+  return {
+    code: typeof rawCode === 'number' ? rawCode : undefined,
+    message: typeof e.message === 'string' ? e.message : undefined,
+  };
+}
+
+async function fetchActualChainId(eth: EthereumProvider): Promise<number | null> {
+  const chainHex = (await eth.request({ method: 'eth_chainId' })) as string;
+  if (typeof chainHex !== 'string') return null;
+  const parsed = Number.parseInt(chainHex, 16);
+  return Number.isNaN(parsed) ? null : parsed;
 }
 
 function getWalletErrorMessage(err: unknown): string {
@@ -90,6 +111,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [walletError, setWalletError] = useState<string | null>(null);
 
   const address = fullAddress ? shortenAddress(fullAddress) : null;
+  // Display-only network label; falls back to DEFAULT_CHAIN_ID only when chainId is null.
   const network = chainIdToNetworkName(chainId ?? DEFAULT_CHAIN_ID);
 
   // ── Check for injected wallet on mount ────────────────────────────
@@ -207,31 +229,64 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setWalletError(null);
   }, []);
 
-  // ── Switch Chain (by chainId) ─────────────────────────────────────
-  const switchChain = useCallback(async (targetChainId: number) => {
-    setWalletError(null);
-
-    const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
-    if (!eth) {
-      setWalletError(WALLET_MESSAGES.noWalletSwitch);
-      return;
-    }
-
-    const hexChainId = `0x${targetChainId.toString(16)}`;
-
+  const syncChainFromWallet = useCallback(async (eth: EthereumProvider): Promise<number | null> => {
     try {
-      await eth.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: hexChainId }],
-      });
+      const actualChainId = await fetchActualChainId(eth);
+      if (actualChainId !== null) {
+        setChainId(actualChainId);
+      }
+      return actualChainId;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // ── Switch Chain (by chainId) ─────────────────────────────────────
+  const switchChain = useCallback(
+    async (targetChainId: number) => {
       setWalletError(null);
-      setChainId(targetChainId);
-    } catch (switchError: unknown) {
-      const err = switchError as { code?: number };
-      // Chain not added — try adding it
-      if (err.code === 4902) {
-        const chain = SUPPORTED_CHAINS[targetChainId];
-        if (chain) {
+
+      const eth = typeof window !== 'undefined' ? window.ethereum : undefined;
+      if (!eth) {
+        setWalletError(WALLET_MESSAGES.noWalletSwitch);
+        return;
+      }
+
+      const chain = SUPPORTED_CHAINS[targetChainId];
+      if (!chain) {
+        setWalletError(WALLET_MESSAGES.unsupportedNetwork);
+        return;
+      }
+
+      const hexChainId = `0x${targetChainId.toString(16)}`;
+
+      try {
+        await eth.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: hexChainId }],
+        });
+
+        const actualChainId = await syncChainFromWallet(eth);
+        if (actualChainId === null) {
+          setWalletError(WALLET_MESSAGES.chainVerifyFailed);
+        } else if (actualChainId !== targetChainId) {
+          setWalletError(WALLET_MESSAGES.switchMismatch(chain.shortName));
+        }
+      } catch (switchError: unknown) {
+        const { code, message } = getWalletErrorDetails(switchError);
+
+        if (code === 4001) {
+          setWalletError(WALLET_MESSAGES.switchRejected);
+          return;
+        }
+
+        if (code === -32002) {
+          setWalletError(WALLET_MESSAGES.switchPending);
+          return;
+        }
+
+        // Chain not added — try adding it, then verify or switch explicitly
+        if (code === 4902) {
           try {
             await eth.request({
               method: 'wallet_addEthereumChain',
@@ -245,22 +300,59 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 },
               ],
             });
-            setWalletError(null);
-            setChainId(targetChainId);
-          } catch (addError) {
-            console.error('Failed to add chain:', addError);
+          } catch (addError: unknown) {
+            const addErr = getWalletErrorDetails(addError);
+            if (addErr.code === 4001) {
+              setWalletError(WALLET_MESSAGES.addRejected(chain.shortName));
+            } else {
+              setWalletError(addErr.message || WALLET_MESSAGES.addFailed(chain.shortName));
+            }
+            return;
           }
+
+          // Adding a chain does not guarantee the wallet switched to it
+          let actualChainId = await syncChainFromWallet(eth);
+          if (actualChainId !== targetChainId) {
+            try {
+              await eth.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: hexChainId }],
+              });
+              actualChainId = await syncChainFromWallet(eth);
+            } catch (postAddSwitchError: unknown) {
+              const postErr = getWalletErrorDetails(postAddSwitchError);
+              await syncChainFromWallet(eth);
+              if (postErr.code === 4001) {
+                setWalletError(WALLET_MESSAGES.addSwitchRejected(chain.shortName));
+              } else {
+                setWalletError(postErr.message || WALLET_MESSAGES.addedNotSwitched(chain.shortName));
+              }
+              return;
+            }
+          }
+
+          if (actualChainId === null) {
+            setWalletError(WALLET_MESSAGES.chainVerifyFailed);
+          } else if (actualChainId !== targetChainId) {
+            setWalletError(WALLET_MESSAGES.addedNotSwitched(chain.shortName));
+          }
+          return;
         }
-      } else {
-        console.error('Failed to switch chain:', switchError);
+
+        setWalletError(message || WALLET_MESSAGES.switchFailed);
       }
-    }
-  }, []);
+    },
+    [syncChainFromWallet]
+  );
 
   // ── Switch Network (by name — for navbar dropdown) ────────────────
   const switchNetwork = useCallback(
     (newNetwork: string) => {
       const targetChainId = networkNameToChainId(newNetwork);
+      if (targetChainId === null) {
+        setWalletError(WALLET_MESSAGES.unsupportedNetwork);
+        return;
+      }
       void switchChain(targetChainId);
     },
     [switchChain]

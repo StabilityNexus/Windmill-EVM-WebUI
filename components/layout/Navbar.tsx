@@ -23,6 +23,7 @@ export default function Navbar() {
   const {
     isConnected,
     address,
+    chainId,
     network,
     walletModalOpen,
     walletError,
@@ -38,6 +39,7 @@ export default function Navbar() {
   const networkDropdownRef = useRef<HTMLDivElement>(null);
 
   const networks = ['Localhost', 'Sepolia', 'Ethereum', 'Base', 'Polygon', 'BSC', 'ETC'];
+  const connectedNetworkLabel = chainId !== null ? network : 'Unknown';
 
   useEffect(() => {
     if (!networkDropdownOpen) return;
@@ -109,8 +111,12 @@ export default function Navbar() {
                     onClick={() => setNetworkDropdownOpen(!networkDropdownOpen)}
                     className="flex max-w-[110px] items-center gap-1 rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-1.5 text-[10px] font-bold hover:bg-neutral-100 transition-colors uppercase tracking-wider text-black dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 cursor-pointer 2xl:max-w-none 2xl:gap-1.5 2xl:px-3 2xl:text-[10px]"
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    <span className="truncate">{network}</span> ▾
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        chainId !== null ? 'bg-emerald-500' : 'bg-amber-400'
+                      }`}
+                    />
+                    <span className="truncate">{connectedNetworkLabel}</span> ▾
                   </button>
                   {networkDropdownOpen && (
                     <div className="absolute right-0 mt-2 w-32 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-2xl z-50 dark:border-neutral-800 dark:bg-neutral-900">
@@ -222,7 +228,7 @@ export default function Navbar() {
                     >
                       <span>Network</span>
                       <span className="text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                        {network} <span aria-hidden="true">▾</span>
+                        {connectedNetworkLabel} <span aria-hidden="true">▾</span>
                       </span>
                     </button>
                     {mobileNetworkDropdownOpen && (
@@ -234,7 +240,11 @@ export default function Navbar() {
                           <button
                             key={net}
                             type="button"
-                            aria-current={network.toLowerCase() === net.toLowerCase() ? 'true' : undefined}
+                            aria-current={
+                              chainId !== null && network.toLowerCase() === net.toLowerCase()
+                                ? 'true'
+                                : undefined
+                            }
                             onClick={() => {
                               switchNetwork(net);
                               setMobileNetworkDropdownOpen(false);
