@@ -172,18 +172,26 @@ function KeeperBotPanel() {
         </div>
       )}
 
-      {serverUnavailable ? (
-        <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-          Keeper process controls require a server deployment. You can still run a keeper using the guide below.
-        </p>
-      ) : <>
+      {serverUnavailable && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <p className="font-semibold mb-1">Keeper API not loaded</p>
+          <p className="text-xs leading-relaxed">
+            To enable these controls, run the app with the Next.js server (<code className="font-mono bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run dev</code> or <code className="font-mono bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run start</code>) so <code className="font-mono bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">/api/keeper</code> is available, or follow the CLI keeper setup guide below.
+          </p>
+        </div>
+      )}
+
       {/* Start / Stop button */}
-      <div className="flex gap-3 mb-5">
+      <div className={`flex gap-3 mb-5 transition-opacity ${apiAvailable !== true ? 'opacity-50' : ''}`}>
         {!running ? (
           <button
             onClick={handleStart}
             disabled={loading || apiAvailable !== true}
-            className="flex items-center gap-2 px-6 py-3 rounded-xl bg-black dark:bg-white text-white dark:text-black text-sm font-bold hover:bg-neutral-800 dark:hover:bg-neutral-200 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+            className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all shadow-xs ${
+              apiAvailable === true
+                ? 'bg-black dark:bg-white text-white dark:text-black hover:bg-neutral-800 dark:hover:bg-neutral-200 active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 cursor-not-allowed'
+            }`}
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -196,7 +204,11 @@ function KeeperBotPanel() {
           <button
             onClick={handleStop}
             disabled={loading || apiAvailable !== true}
-            className="flex items-center gap-2 px-6 py-3 rounded-xl bg-red-600 text-white text-sm font-bold hover:bg-red-700 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-xs"
+            className={`flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-bold transition-all shadow-xs ${
+              apiAvailable === true
+                ? 'bg-red-600 text-white hover:bg-red-700 active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed'
+                : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 cursor-not-allowed'
+            }`}
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -210,7 +222,11 @@ function KeeperBotPanel() {
         <button
           onClick={fetchStatus}
           disabled={apiAvailable !== true}
-          className="flex items-center gap-1.5 px-4 py-3 rounded-xl border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 text-sm font-medium hover:border-neutral-300 dark:hover:border-neutral-600 hover:text-black dark:hover:text-white transition-all cursor-pointer"
+          className={`flex items-center gap-1.5 px-4 py-3 rounded-xl border text-sm font-medium transition-all ${
+            apiAvailable === true
+              ? 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300 hover:border-neutral-300 dark:hover:border-neutral-600 hover:text-black dark:hover:text-white cursor-pointer'
+              : 'border-neutral-200 dark:border-neutral-800 text-neutral-400 dark:text-neutral-500 cursor-not-allowed'
+          }`}
         >
           <RefreshCw className="w-3.5 h-3.5" />
           Refresh
@@ -218,10 +234,12 @@ function KeeperBotPanel() {
       </div>
 
       {/* Live log viewer */}
-      <div className="bg-neutral-950 rounded-xl p-4 max-h-72 overflow-y-auto font-mono text-[11px] text-neutral-300 leading-relaxed">
+      <div className={`bg-neutral-950 rounded-xl p-4 max-h-72 overflow-y-auto font-mono text-[11px] text-neutral-300 leading-relaxed transition-opacity ${apiAvailable !== true ? 'opacity-50' : ''}`}>
         {logs.length === 0 ? (
           <div className="text-neutral-600 italic py-6 text-center text-xs">
-            No logs yet. Click &ldquo;Start Keeper Bot&rdquo; to begin.
+            {serverUnavailable
+              ? 'Keeper controls are inactive until the keeper API is loaded.'
+              : 'No logs yet. Click “Start Keeper Bot” to begin.'}
           </div>
         ) : (
           logs.map((line, i) => (
@@ -243,7 +261,6 @@ function KeeperBotPanel() {
         )}
         <div ref={logEndRef} />
       </div>
-      </>}
     </div>
   );
 }
