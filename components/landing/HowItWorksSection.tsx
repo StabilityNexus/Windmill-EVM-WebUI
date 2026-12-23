@@ -2,7 +2,6 @@
 
 import { STEPS } from '@/utils/constants';
 import { useScrollRevealChildren } from '@/hooks/useScrollReveal';
-import InteractiveCurveSimulator from '@/components/simulator/InteractiveCurveSimulator';
 
 export default function HowItWorksSection() {
   const containerRef = useScrollRevealChildren<HTMLDivElement>({ threshold: 0.1 });
@@ -55,7 +54,6 @@ export default function HowItWorksSection() {
 
         {/* Interactive Dynamic Curve Simulator Section */}
         <div data-reveal className="mt-16">
-          <InteractiveCurveSimulator />
         </div>
       </div>
     </section>
