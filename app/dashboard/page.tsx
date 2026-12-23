@@ -620,7 +620,7 @@ export default function DashboardPage() {
 
         setTxStatus(`Order #${orderId} cancelled. Tx: ${txHash.slice(0, 10)}...`);
         await fetchOnChainData();
-        fetchTokenInBalance();
+        fetchTokenInBalanceRef.current();
       } catch (err) {
         setTxStatus(`Cancel failed: ${(err as Error).message}`);
       } finally {
