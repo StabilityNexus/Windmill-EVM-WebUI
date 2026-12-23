@@ -18,6 +18,7 @@ import {
   RABBY,
   SEPOLIA,
   announceWallet,
+  deferred,
 } from '../helpers/mockWallet';
 
 function renderSession() {
@@ -110,6 +111,29 @@ describe('D. Account and network management', () => {
     expect(view.result.current.wallet.network).toBe('Localhost');
     expect(view.result.current.contract.contractAddress).toBe(SUPPORTED_CHAINS[31337].contractAddress);
     expect(view.result.current.contract.captureSession()?.chainId).toBe(31337);
+  });
+
+  it('ignores a delayed eth_chainId response after a newer network change', async () => {
+    const staleChain = deferred<unknown>();
+    const metamask = announceWallet(new MockProvider({ chainId: SEPOLIA }), METAMASK);
+    const view = await connectedTo('io.metamask');
+    await waitFor(() => expect(view.result.current.wallet.chainId).toBe(11155111));
+
+    metamask.respond('eth_chainId', () => staleChain.promise);
+    metamask.accounts = [ACCOUNT_A];
+    act(() => metamask.emit('accountsChanged', [ACCOUNT_A]));
+    await waitFor(() => expect(metamask.callsTo('eth_chainId').length).toBeGreaterThan(0));
+
+    metamask.chainId = LOCALHOST;
+    act(() => metamask.emit('chainChanged', LOCALHOST));
+    expect(view.result.current.wallet.chainId).toBe(31337);
+
+    await act(async () => {
+      staleChain.resolve(SEPOLIA);
+    });
+
+    expect(view.result.current.wallet.chainId).toBe(31337);
+    expect(view.result.current.wallet.network).toBe('Localhost');
   });
 
   describe('Test 28: network switching', () => {
