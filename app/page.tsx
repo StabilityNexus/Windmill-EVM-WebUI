@@ -2,7 +2,6 @@ import HeroSection from '@/components/landing/HeroSection';
 import InteractiveCurveSimulator from '@/components/simulator/InteractiveCurveSimulator';
 import FeaturesSection from '@/components/landing/FeaturesSection';
 import HowItWorksSection from '@/components/landing/HowItWorksSection';
-import StatsSection from '@/components/landing/StatsSection';
 import CTASection from '@/components/landing/CTASection';
 import WalletModal from '@/components/wallet/WalletModal';
 import Reveal from '@/components/reveal';
@@ -100,10 +99,7 @@ export default function Home() {
           </Reveal>
         </div>
       </section>
-
-      {/* Key Protocol Statistics */}
-      <StatsSection />
-
+      
       {/* Platform & Keeper CTAs */}
       <CTASection />
     </main>
