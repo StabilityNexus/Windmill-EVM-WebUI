@@ -162,8 +162,8 @@ export default function Navbar() {
               <MobileNavToggle
                 isOpen={isMobileMenuOpen}
                 onClick={() => {
-                  setIsMobileMenuOpen(!isMobileMenuOpen);
-                  if (isMobileMenuOpen) setMobileNetworkDropdownOpen(false);
+                  setIsMobileMenuOpen((open) => !open);
+                  setMobileNetworkDropdownOpen(false);
                 }}
               />
             </div>
