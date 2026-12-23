@@ -15,8 +15,54 @@ export function getOrderPriceOrientation(
   tokenOutDecimals: number
 ): PriceOrientation {
   return isBuy
-    ? { baseDecimals: tokenInDecimals, quoteDecimals: tokenOutDecimals }
-    : { baseDecimals: tokenOutDecimals, quoteDecimals: tokenInDecimals };
+    ? { baseDecimals: tokenOutDecimals, quoteDecimals: tokenInDecimals }
+    : { baseDecimals: tokenInDecimals, quoteDecimals: tokenOutDecimals };
+}
+
+export function getPriceUnit(
+  isBuy: boolean,
+  tokenInSymbol: string,
+  tokenOutSymbol: string
+): string {
+  return isBuy
+    ? `${tokenInSymbol}/${tokenOutSymbol}`
+    : `${tokenOutSymbol}/${tokenInSymbol}`;
+}
+
+export function formatPrice(val: number): string {
+  if (val === undefined || val === null || !Number.isFinite(val)) return '0';
+  if (val === 0) return '0';
+  const rounded = Math.round(val * 1e6) / 1e6;
+  if (rounded !== 0) return rounded.toString();
+  return val
+    .toPrecision(6)
+    .replace(/(\.\d*?)0+(e|$)/, '$1$2')
+    .replace(/\.(e|$)/, '$1');
+}
+
+export function getPriceEncodingV2StartOrderId(
+  chainId: number,
+  address: string,
+  configuredDeployments: string | undefined = process.env.NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS
+): number | null {
+  if (!configuredDeployments) return null;
+  try {
+    const cutoffs = JSON.parse(configuredDeployments) as Record<string, unknown>;
+    const cutoff = Number(cutoffs[`${chainId}:${address.toLowerCase()}`]);
+    return Number.isSafeInteger(cutoff) && cutoff > 0 ? cutoff : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isPriceEncodingSafe(
+  orderId: number,
+  baseDecimals: number,
+  quoteDecimals: number,
+  migrationStartOrderId: number | null
+): boolean {
+  if (baseDecimals === quoteDecimals) return true;
+  return migrationStartOrderId !== null && orderId >= migrationStartOrderId;
 }
 
 function getPriceScaleDecimals(baseDecimals: number, quoteDecimals: number): number {

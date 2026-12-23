@@ -7,7 +7,11 @@ import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
 import {
   currentPriceRay,
+  formatPrice,
   getOrderPriceOrientation,
+  getPriceEncodingV2StartOrderId,
+  getPriceUnit,
+  isPriceEncodingSafe,
   isSlopeWithinContractLimit,
   MAX_SLOPE_RAY,
   normalizeOptionalPrice,
@@ -41,6 +45,7 @@ interface Order {
   baseDecimals: number;
   quoteDecimals: number;
   priceEncodingSafe: boolean;
+  tokenMetadataKnown: boolean;
   expiry: number;
   createdAt: number;
   active: boolean;
@@ -68,17 +73,6 @@ function formatUnitsExact(raw: bigint, decimals: number): string {
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 
-function getPriceEncodingV2StartOrderId(chainId: number, address: string): number | null {
-  const configuredDeployments = process.env.NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS;
-  if (!configuredDeployments) return null;
-  try {
-    const cutoffs = JSON.parse(configuredDeployments) as Record<string, unknown>;
-    const cutoff = Number(cutoffs[`${chainId}:${address.toLowerCase()}`]);
-    return Number.isSafeInteger(cutoff) && cutoff > 0 ? cutoff : null;
-  } catch {
-    return null;
-  }
-}
 
 const MAX_UINT256 = BigInt(2) ** BigInt(256) - BigInt(1);
 
@@ -91,18 +85,18 @@ function parseUnitsExact(value: string, decimals: number): bigint | null {
   return raw > MAX_UINT256 ? null : raw;
 }
 
-function formatPrice(val: number): string {
-  if (val === undefined || val === null || isNaN(val)) return '0';
-  const rounded = Math.round(val * 1e6) / 1e6;
-  return rounded.toString();
+
+
+function setSlopeDirection(value: string, negative: boolean): string {
+  const magnitude = value.trim().replace(/^[+-]/, '');
+  if (!magnitude) return value;
+  return negative ? `-${magnitude}` : magnitude;
 }
 
-function getPriceUnit(isBuy: boolean, tokenInSymbol: string, tokenOutSymbol: string): string {
-  return isBuy
-    ? `${tokenOutSymbol}/${tokenInSymbol}`
-    : `${tokenInSymbol}/${tokenOutSymbol}`;
+function shortenAddress(address: string): string {
+  if (!address) return 'Unknown';
+  return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
-
 
 function formatOrderPrice(order: Order, value: number): string {
   return `${formatPrice(value)} ${getPriceUnit(
@@ -114,18 +108,31 @@ function formatOrderPrice(order: Order, value: number): string {
 
 export default function DashboardPage() {
   const { chainId } = useWallet();
-  const { contractAddress } = useContract();
+  const contract = useContract();
+  const { contractAddress } = contract;
   const deploymentId = useMemo(
     () => (chainId && contractAddress ? `${chainId}:${contractAddress.toLowerCase()}` : null),
     [chainId, contractAddress]
   );
 
-  return <DashboardPageContent key={deploymentId ?? 'none'} deploymentId={deploymentId} />;
+  return (
+    <DashboardPageContent
+      key={deploymentId ?? 'none'}
+      deploymentId={deploymentId}
+      contract={contract}
+    />
+  );
 }
 
-function DashboardPageContent({ deploymentId }: { deploymentId: string | null }) {
+function DashboardPageContent({
+  deploymentId,
+  contract,
+}: {
+  deploymentId: string | null;
+  contract: ReturnType<typeof useContract>;
+}) {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
-  const { contractAddress, rpcUrl, captureSession, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const { contractAddress, rpcUrl, captureSession, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = contract;
   const keeperApiAvailable = useKeeperApiAvailable();
 
   // ── Form State ────────────────────────────────────────────────────
@@ -133,10 +140,10 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
   const [tokenIn, setTokenIn] = useState('WETH');
   const [tokenOut, setTokenOut] = useState('USDC');
   const [amount, setAmount] = useState<string>('1');
-  const [startPrice, setStartPrice] = useState<number>(3000);
-  const [slope, setSlope] = useState<number>(0.2);
-  const [minPrice, setMinPrice] = useState<number>(0);
-  const [maxPrice, setMaxPrice] = useState<number>(0);
+  const [startPrice, setStartPrice] = useState('3000');
+  const [slope, setSlope] = useState('0.2');
+  const [minPrice, setMinPrice] = useState('0');
+  const [maxPrice, setMaxPrice] = useState('0');
   const [expiry, setExpiry] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [txStatus, setTxStatus] = useState<string | null>(null);
@@ -285,8 +292,10 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
   // Detect Matchable Crossover Pairs on-chain
   const matchablePairs = useMemo(() => {
     const pairs: Array<{ buy: Order; sell: Order }> = [];
-    const activeBuys = allActiveOrders.filter((o) => o.type === 'Buy');
-    const activeSells = allActiveOrders.filter((o) => o.type === 'Sell');
+    const now = Math.floor(Date.now() / 1000);
+    const live = allActiveOrders.filter((o) => !o.expiry || o.expiry >= now);
+    const activeBuys = live.filter((o) => o.type === 'Buy');
+    const activeSells = live.filter((o) => o.type === 'Sell');
 
     for (const buy of activeBuys) {
       for (const sell of activeSells) {
@@ -393,10 +402,11 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
           const tokenOutMeta = SUPPORTED_TOKENS.find(
             (t) => chainId && t.addresses[chainId]?.toLowerCase() === tokenOutAddr.toLowerCase()
           );
-          if (!tokenInMeta || !tokenOutMeta) return;
-
-          const tokenInDecimals = tokenInMeta.decimals;
-          const tokenOutDecimals = tokenOutMeta.decimals;
+          const tokenMetadataKnown = Boolean(tokenInMeta && tokenOutMeta);
+          const tokenInDecimals = tokenInMeta?.decimals ?? 18;
+          const tokenOutDecimals = tokenOutMeta?.decimals ?? 18;
+          const tokenInSymbol = tokenInMeta?.symbol ?? shortenAddress(tokenInAddr);
+          const tokenOutSymbol = tokenOutMeta?.symbol ?? shortenAddress(tokenOutAddr);
           const { baseDecimals, quoteDecimals } = getOrderPriceOrientation(
             isBuy,
             tokenInDecimals,
@@ -429,8 +439,8 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
           const expiryRaw = (o as Record<string, unknown>).expiry ?? (o as unknown[])[13] ?? 0;
           const makerRaw = (o as Record<string, unknown>).maker ?? (o as unknown[])[1] ?? '';
           const priceEncodingSafe =
-            baseDecimals === quoteDecimals ||
-            (priceEncodingStartOrderId !== null && id >= priceEncodingStartOrderId);
+            tokenMetadataKnown &&
+            isPriceEncodingSafe(id, baseDecimals, quoteDecimals, priceEncodingStartOrderId);
           const createdAtSec = Number(createdAtRaw.toString());
 
           const order: Order = {
@@ -438,8 +448,8 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
             type: isBuy ? 'Buy' : 'Sell',
             tokenIn: tokenInAddr,
             tokenOut: tokenOutAddr,
-            tokenInSymbol: tokenInMeta.symbol,
-            tokenOutSymbol: tokenOutMeta.symbol,
+            tokenInSymbol,
+            tokenOutSymbol,
             amount: amt,
             remaining,
             isPartiallyFilled,
@@ -456,6 +466,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
             baseDecimals,
             quoteDecimals,
             priceEncodingSafe,
+            tokenMetadataKnown,
             expiry: Number(expiryRaw.toString()),
             // 0 means "unknown" here; resolved against the previous snapshot below.
             createdAt: createdAtSec > 0 ? createdAtSec * 1000 : 0,
@@ -520,7 +531,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
             buyOrder.baseDecimals,
             buyOrder.quoteDecimals
           );
-          const amountFormatted = formatUnits(BigInt(String(qtyRaw)), buyOrder.quoteDecimals);
+          const amountFormatted = formatUnits(BigInt(String(qtyRaw)), buyOrder.baseDecimals);
 
           parsedMatches.push({
             id: buyId,
@@ -1064,7 +1075,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   type="button"
                   onClick={() => {
                     setOrderType('Buy');
-                    if (slope < 0) setSlope(Math.abs(slope));
+                    setSlope((value) => setSlopeDirection(value, false));
                   }}
                   className={`flex-1 py-2 text-center rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                     orderType === 'Buy'
@@ -1078,7 +1089,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   type="button"
                   onClick={() => {
                     setOrderType('Sell');
-                    if (slope > 0) setSlope(-Math.abs(slope));
+                    setSlope((value) => setSlopeDirection(value, true));
                   }}
                   className={`flex-1 py-2 text-center rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                     orderType === 'Sell'
@@ -1200,7 +1211,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   min="0"
                   required
                   value={startPrice}
-                  onChange={(e) => setStartPrice(Number(e.target.value))}
+                  onChange={(e) => setStartPrice(e.target.value)}
                   className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                   placeholder="3000"
                 />
@@ -1219,7 +1230,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                   max={formMaxSlope}
                   required
                   value={slope}
-                  onChange={(e) => setSlope(Number(e.target.value))}
+                  onChange={(e) => setSlope(e.target.value)}
                   className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                   placeholder="0.2"
                 />
@@ -1245,7 +1256,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                     step="any"
                     min="0"
                     value={minPrice}
-                    onChange={(e) => setMinPrice(Number(e.target.value))}
+                    onChange={(e) => setMinPrice(e.target.value)}
                     className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                     placeholder="0"
                   />
@@ -1260,7 +1271,7 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                     step="any"
                     min="0"
                     value={maxPrice}
-                    onChange={(e) => setMaxPrice(Number(e.target.value))}
+                    onChange={(e) => setMaxPrice(e.target.value)}
                     className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                     placeholder="0"
                   />
@@ -1448,9 +1459,15 @@ function DashboardPageContent({ deploymentId }: { deploymentId: string | null })
                             {!order.priceEncodingSafe && (
                               <span
                                 className="text-[9px] px-2.5 py-0.5 rounded-full font-bold uppercase bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
-                                title="Configure NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS after legacy orders are cancelled"
+                                title={
+                                  order.tokenMetadataKnown
+                                    ? 'Configure NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS after legacy orders are cancelled'
+                                    : 'Token metadata is unavailable; automatic matching is disabled'
+                                }
                               >
-                                Matching paused: legacy price encoding
+                                {order.tokenMetadataKnown
+                                  ? 'Matching paused: legacy price encoding'
+                                  : 'Matching paused: unknown token'}
                               </span>
                             )}
                             <span className="text-[9px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-mono">
