@@ -499,7 +499,7 @@ export default function KeepersPage() {
         )}
 
         {activeSection === 'guide' && (
-          <div data-reveal className="reveal-fade-up flex flex-col gap-8">
+          <div className="flex flex-col gap-8">
             {/* Local automation control panel */}
             <KeeperBotPanel />
 
