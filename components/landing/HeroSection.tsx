@@ -35,7 +35,7 @@ function BuyCurvePanel() {
       <div className="flex justify-between items-center">
         <span className="text-[10px] font-bold text-neutral-800 dark:text-neutral-200">BUY ORDER CURVE</span>
         <span className="text-[9px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 font-semibold">
-          s &lt; 0
+          s &gt; 0
         </span>
       </div>
       <div className="h-20 flex items-end justify-between gap-1 pt-6 border-b border-dashed border-black/5 dark:border-white/10 relative">
@@ -43,14 +43,14 @@ function BuyCurvePanel() {
           <div className="border-b border-black/5 dark:border-white/10 w-full" />
           <div className="border-b border-black/5 dark:border-white/10 w-full" />
         </div>
-        <div className="w-full h-16 bg-black dark:bg-white rounded-t-xs opacity-100" />
-        <div className="w-full h-12 bg-black dark:bg-white rounded-t-xs opacity-80" />
-        <div className="w-full h-9 bg-black dark:bg-white rounded-t-xs opacity-60" />
         <div className="w-full h-6 bg-black dark:bg-white rounded-t-xs opacity-30" />
+        <div className="w-full h-9 bg-black dark:bg-white rounded-t-xs opacity-60" />
+        <div className="w-full h-12 bg-black dark:bg-white rounded-t-xs opacity-80" />
+        <div className="w-full h-16 bg-black dark:bg-white rounded-t-xs opacity-100" />
       </div>
       <div className="flex justify-between text-[9px] text-neutral-400 dark:text-neutral-500 font-mono mt-1">
         <span>P(t) = P₀ + s·t</span>
-        <span>Decreasing Bid</span>
+        <span>Increasing Bid</span>
       </div>
     </div>
   );
@@ -62,7 +62,7 @@ function SellCurvePanel() {
       <div className="flex justify-between items-center">
         <span className="text-[10px] font-bold text-neutral-800 dark:text-neutral-200">SELL ORDER CURVE</span>
         <span className="text-[9px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400 font-semibold">
-          s &gt; 0
+          s &lt; 0
         </span>
       </div>
       <div className="h-20 flex items-end justify-between gap-1 pt-6 border-b border-dashed border-black/5 dark:border-white/10 relative">
@@ -70,14 +70,14 @@ function SellCurvePanel() {
           <div className="border-b border-black/5 dark:border-white/10 w-full" />
           <div className="border-b border-black/5 dark:border-white/10 w-full" />
         </div>
-        <div className="w-full h-6 bg-neutral-300 dark:bg-neutral-700 rounded-t-xs opacity-40" />
-        <div className="w-full h-9 bg-neutral-400 dark:bg-neutral-600 rounded-t-xs opacity-60" />
-        <div className="w-full h-12 bg-neutral-500 dark:bg-neutral-500 rounded-t-xs opacity-80" />
         <div className="w-full h-16 bg-neutral-700 dark:bg-neutral-300 rounded-t-xs opacity-90" />
+        <div className="w-full h-12 bg-neutral-500 dark:bg-neutral-500 rounded-t-xs opacity-80" />
+        <div className="w-full h-9 bg-neutral-400 dark:bg-neutral-600 rounded-t-xs opacity-60" />
+        <div className="w-full h-6 bg-neutral-300 dark:bg-neutral-700 rounded-t-xs opacity-40" />
       </div>
       <div className="flex justify-between text-[9px] text-neutral-400 dark:text-neutral-500 font-mono mt-1">
         <span>P(t) = P₀ + s·t</span>
-        <span>Increasing Ask</span>
+        <span>Decreasing Ask</span>
       </div>
     </div>
   );
