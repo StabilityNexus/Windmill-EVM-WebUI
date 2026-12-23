@@ -79,6 +79,17 @@ function formatUnitsExact(raw: bigint, decimals: number): string {
   return frac ? `${whole}.${frac}` : whole.toString();
 }
 
+const MAX_UINT256 = BigInt(2) ** BigInt(256) - BigInt(1);
+
+function parseUnitsExact(value: string, decimals: number): bigint | null {
+  const match = /^(\d*)\.?(\d*)$/.exec(value.trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  const frac = match[2].replace(/0+$/, '');
+  if (frac.length > decimals) return null;
+  const raw = BigInt((match[1] || '0') + frac.padEnd(decimals, '0'));
+  return raw > MAX_UINT256 ? null : raw;
+}
+
 function formatPrice(val: number): string {
   if (val === undefined || val === null || isNaN(val)) return '0';
   const rounded = Math.round(val * 1e6) / 1e6;
@@ -104,14 +115,14 @@ function computeDynamicPrice(
 
 export default function DashboardPage() {
   const { isConnected, setWalletModalOpen, fullAddress, chainId, network } = useWallet();
-  const { contractAddress, rpcUrl, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
+  const { contractAddress, rpcUrl, captureSession, writeContract, waitForReceipt, readContract, readERC20, approveERC20, fetchEvents, isReady } = useContract();
   const keeperApiAvailable = useKeeperApiAvailable();
 
   // ── Form State ────────────────────────────────────────────────────
   const [orderType, setOrderType] = useState<'Buy' | 'Sell'>('Buy');
   const [tokenIn, setTokenIn] = useState('WETH');
   const [tokenOut, setTokenOut] = useState('USDC');
-  const [amount, setAmount] = useState<number>(1);
+  const [amount, setAmount] = useState<string>('1');
   const [startPrice, setStartPrice] = useState<number>(3000);
   const [slope, setSlope] = useState<number>(-0.2);
   const [minPrice, setMinPrice] = useState<number>(0);
@@ -121,9 +132,25 @@ export default function DashboardPage() {
   const [txStatus, setTxStatus] = useState<string | null>(null);
 
   // ── Token Balance State ───────────────────────────────────────────
-  const [tokenInBalance, setTokenInBalance] = useState<number | null>(null);
+  const [balance, setBalance] = useState<{ key: string; raw: bigint | null } | null>(null);
   const [isFetchingBalance, setIsFetchingBalance] = useState<boolean>(false);
-  
+  const balanceRequestRef = useRef(0);
+
+  const tokenInDecimals = SUPPORTED_TOKENS.find((t) => t.symbol === tokenIn)?.decimals ?? 18;
+  const tokenInAddress = chainId ? getTokenAddress(tokenIn, chainId) : null;
+  const balanceKey =
+    isConnected && fullAddress && chainId && tokenInAddress
+      ? `${fullAddress.toLowerCase()}:${chainId}:${tokenInAddress.toLowerCase()}`
+      : null;
+  const isBalanceCurrent = balanceKey !== null && balance?.key === balanceKey;
+  const tokenInBalance = isBalanceCurrent ? balance.raw : null;
+  const isBalanceUnavailable = isBalanceCurrent && balance.raw === null;
+  const amountRaw = parseUnitsExact(amount, tokenInDecimals);
+  const isInsufficientBalance =
+    isConnected && tokenInBalance !== null && amountRaw !== null && amountRaw > tokenInBalance;
+  const isInvalidAmount = amount.trim() !== '' && amountRaw === null;
+  const isAmountMissing = amountRaw === null || amountRaw === BigInt(0);
+
   // ── Tab State: 'my-orders' | 'all-orders' | 'matches' ─────────────
   const [activeTab, setActiveTab] = useState<'my-orders' | 'all-orders' | 'matches'>('my-orders');
 
@@ -180,38 +207,32 @@ export default function DashboardPage() {
 
   // Fetch live ERC-20 balance of tokenIn for connected wallet
   const fetchTokenInBalance = useCallback(async () => {
-    if (!isConnected || !fullAddress || !chainId) {
-      setTokenInBalance(null);
-      return;
-    }
-    const tokenInAddr = getTokenAddress(tokenIn, chainId);
-    if (!tokenInAddr) {
-      setTokenInBalance(null);
+    const requestId = ++balanceRequestRef.current;
+    if (!balanceKey || !fullAddress || !tokenInAddress) {
+      setBalance(null);
+      setIsFetchingBalance(false);
       return;
     }
 
     setIsFetchingBalance(true);
+    let raw: bigint | null = null;
     try {
-      const tokenMeta = SUPPORTED_TOKENS.find((t) => t.symbol === tokenIn);
-      const decimals = tokenMeta?.decimals || 18;
-
-      const balRes = await readERC20(tokenInAddr, 'balanceOf', [fullAddress]);
-      if (balRes.data !== null && balRes.data !== undefined) {
-        const rawBal = BigInt(balRes.data.toString());
-        // Exact formatting with precision
-        const formatted = Number(rawBal) / 10 ** decimals;
-        setTokenInBalance(formatted);
-      } else {
-        setTokenInBalance(null);
+      const balRes = await readERC20(tokenInAddress, 'balanceOf', [fullAddress]);
+      if (!balRes.error && balRes.data !== null && balRes.data !== undefined) {
+        raw = BigInt(balRes.data.toString());
       }
     } catch {
-      setTokenInBalance(null);
-    } finally {
-      setIsFetchingBalance(false);
+      raw = null;
     }
-  }, [isConnected, fullAddress, chainId, tokenIn, readERC20]);
+    if (requestId !== balanceRequestRef.current) return;
+    setBalance({ key: balanceKey, raw });
+    setIsFetchingBalance(false);
+  }, [balanceKey, fullAddress, tokenInAddress, readERC20]);
+
+  const fetchTokenInBalanceRef = useRef(fetchTokenInBalance);
 
   useEffect(() => {
+    fetchTokenInBalanceRef.current = fetchTokenInBalance;
     fetchTokenInBalance();
   }, [fetchTokenInBalance]);
 
@@ -460,25 +481,34 @@ export default function DashboardPage() {
       return;
     }
 
+    if (amountRaw === null || amountRaw === BigInt(0)) {
+      setTxStatus(`Enter a valid ${tokenIn} amount greater than 0 with at most ${tokenInDecimals} decimal places.`);
+      setIsSubmitting(false);
+      return;
+    }
+
     // Try on-chain if contract is configured
-    if (isReady && chainId) {
-      const tokenInAddr = getTokenAddress(tokenIn, chainId);
-      const tokenOutAddr = getTokenAddress(tokenOut, chainId);
+    const session = captureSession();
+    if (isReady && session) {
+      const tokenInAddr = getTokenAddress(tokenIn, session.chainId);
+      const tokenOutAddr = getTokenAddress(tokenOut, session.chainId);
 
       if (tokenInAddr && tokenOutAddr) {
         try {
-          const tokenMeta = SUPPORTED_TOKENS.find((t) => t.symbol === tokenIn);
-          const decimals = tokenMeta?.decimals || 18;
-          const amountWei = BigInt(Math.floor(amount * 10 ** decimals)).toString();
-
           // ── Pre-validate on-chain ERC-20 balance ──────────────────────
           setTxStatus('Validating token balance...');
-          const balResult = await readERC20(tokenInAddr, 'balanceOf', [fullAddress]);
-          const currentBal = balResult.data ? BigInt(balResult.data.toString()) : BigInt(0);
+        const balResult = await readERC20(tokenInAddr, 'balanceOf', [session.fullAddress]);
 
-          if (currentBal < BigInt(amountWei)) {
-            const formattedBal = Number(currentBal) / 10 ** decimals;
-            setTxStatus(`Insufficient ${tokenIn} balance. You have ${formattedBal.toFixed(4)} ${tokenIn}, but entered ${amount} ${tokenIn}.`);
+        if (balResult.error || balResult.data === null || balResult.data === undefined) {
+          setTxStatus(`Could not read your ${tokenIn} balance. Please try again.`);
+          setIsSubmitting(false);
+          return;
+        }
+
+        const currentBal = BigInt(balResult.data.toString());
+
+          if (currentBal < amountRaw) {
+            setTxStatus(`Insufficient ${tokenIn} balance. You have ${formatUnitsExact(currentBal, tokenInDecimals)} ${tokenIn}, but entered ${amount} ${tokenIn}.`);
             setIsSubmitting(false);
             return;
           }
@@ -492,23 +522,23 @@ export default function DashboardPage() {
 
           // Check token allowance
           setTxStatus('Verifying token allowance...');
-          const allowanceResult = await readERC20(tokenInAddr, 'allowance', [fullAddress, contractAddress]);
+          const allowanceResult = await readERC20(tokenInAddr, 'allowance', [session.fullAddress, contractAddress]);
           const currentAllowance =
             allowanceResult.data !== null && allowanceResult.data !== undefined
               ? BigInt(String(allowanceResult.data))
               : BigInt(0);
 
-          if (currentAllowance < BigInt(amountWei)) {
+          if (currentAllowance < amountRaw) {
             setTxStatus('Requesting ERC-20 approval...');
             const maxApproval = '0x' + 'f'.repeat(64);
-            const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval);
+            const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval, session);
             if (approveResult.error || !approveResult.txHash) {
               setTxStatus(`Approval error: ${approveResult.error ?? 'No transaction hash returned'}`);
               setIsSubmitting(false);
               return;
             }
             setTxStatus('Waiting for approval to be confirmed on-chain...');
-            const approval = await waitForReceipt(approveResult.txHash);
+            const approval = await waitForReceipt(approveResult.txHash, { session });
             if (approval.status !== 'success') {
               setTxStatus(`Approval not confirmed: ${approval.error}`);
               setIsSubmitting(false);
@@ -521,14 +551,14 @@ export default function DashboardPage() {
           const { txHash, error } = await writeContract('createOrder', [
             tokenInAddr,
             tokenOutAddr,
-            amountWei,
+            amountRaw.toString(),
             priceRay,
             slopeRay,
             minPriceRay,
             maxPriceRay,
             expiryTs,
             orderType === 'Buy',
-          ]);
+          ], undefined, session);
 
           if (error || !txHash) {
             setTxStatus(`Transaction error: ${error ?? 'No transaction hash returned'}`);
@@ -537,7 +567,7 @@ export default function DashboardPage() {
           }
 
           setTxStatus(`Order submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
-          const confirmation = await waitForReceipt(txHash);
+          const confirmation = await waitForReceipt(txHash, { session });
           if (confirmation.status !== 'success') {
             setTxStatus(`Order not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
             setIsSubmitting(false);
@@ -546,10 +576,10 @@ export default function DashboardPage() {
 
           setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
-          setAmount(1);
+          setAmount('1');
           fetchOnChainData();
           setTimeout(() => setTxStatus(null), 6000);
-          fetchTokenInBalance();
+          fetchTokenInBalanceRef.current();
           setTimeout(() => setTxStatus(null), 5000);
           return;
         } catch (err) {
@@ -572,16 +602,17 @@ export default function DashboardPage() {
       cancellingOrderIdsRef.current.add(orderId);
       setCancellingOrderIds((prev) => new Set(prev).add(orderId));
       setTxStatus(`Cancelling Order #${orderId} on-chain...`);
+      const session = captureSession();
 
       try {
-        const { txHash, error } = await writeContract('cancelOrder', [orderId]);
+        const { txHash, error } = await writeContract('cancelOrder', [orderId], undefined, session);
         if (error || !txHash) {
           setTxStatus(`Cancel failed: ${error ?? 'No transaction hash returned'}`);
           return;
         }
 
         setTxStatus(`Cancel submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
-        const confirmation = await waitForReceipt(txHash);
+        const confirmation = await waitForReceipt(txHash, { session });
         if (confirmation.status !== 'success') {
           setTxStatus(`Cancel not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
           return;
@@ -589,7 +620,7 @@ export default function DashboardPage() {
 
         setTxStatus(`Order #${orderId} cancelled. Tx: ${txHash.slice(0, 10)}...`);
         await fetchOnChainData();
-        fetchTokenInBalance();
+        fetchTokenInBalanceRef.current();
       } catch (err) {
         setTxStatus(`Cancel failed: ${(err as Error).message}`);
       } finally {
@@ -602,7 +633,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 5000);
       }
     },
-    [isReady, writeContract, waitForReceipt, fetchOnChainData, fetchTokenInBalance]
+    [isReady, captureSession, writeContract, waitForReceipt, fetchOnChainData, fetchTokenInBalance]
   );
 
   // ── Clean up inactive orders from in-flight matching ref ──────────
@@ -624,6 +655,8 @@ export default function DashboardPage() {
       const pairKey = `${buyOrderId}-${sellOrderId}`;
       if (inFlightMatchesRef.current.has(pairKey)) return;
 
+      // The wallet fallback below must use the wallet that was active when the match started.
+      const session = captureSession();
       inFlightMatchesRef.current.add(pairKey);
       setMatchingPairKeys((prev) => new Set(prev).add(pairKey));
       setIsSubmitting(true);
@@ -658,16 +691,16 @@ export default function DashboardPage() {
         }
 
         // 2. If backend settlement didn't execute and user wallet is connected, fallback to wallet contract call
-        if (!matchedSuccess && isConnected && isReady) {
+        if (!matchedSuccess && isConnected && isReady && session) {
           try {
             const deadline = Math.floor(Date.now() / 1000) + 3600;
-            const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline]);
+            const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline], undefined, session);
 
             if (error || !txHash) {
               setTxStatus(`Match transaction error: ${error ?? 'No transaction hash returned'}`);
             } else {
               setTxStatus(`Match submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
-              const confirmation = await waitForReceipt(txHash);
+              const confirmation = await waitForReceipt(txHash, { session });
               if (confirmation.status === 'success') {
                 matchedSuccess = true;
                 setTxStatus(`Orders matched on-chain! Tx: ${txHash.slice(0, 10)}... (0.1% keeper fee earned)`);
@@ -690,7 +723,7 @@ export default function DashboardPage() {
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, writeContract, waitForReceipt, fetchOnChainData]
+    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, captureSession, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──
@@ -917,18 +950,21 @@ export default function DashboardPage() {
                       <span className="text-neutral-400 dark:text-neutral-500">
                         Balance:{' '}
                         <strong className="text-black dark:text-white font-mono">
-                          {isFetchingBalance
+                          {isFetchingBalance || (balanceKey !== null && !isBalanceCurrent)
                             ? '...'
                             : tokenInBalance !== null
-                            ? `${tokenInBalance.toLocaleString(undefined, { maximumFractionDigits: 6 })} ${tokenIn}`
+                            ? `${formatUnitsExact(tokenInBalance, tokenInDecimals)} ${tokenIn}`
+                            : isBalanceUnavailable
+                            ? 'Unavailable'
                             : `0.00 ${tokenIn}`}
                         </strong>
                       </span>
-                      {tokenInBalance !== null && tokenInBalance > 0 && (
+                      {tokenInBalance !== null && tokenInBalance > BigInt(0) && (
                         <button
                           type="button"
-                          onClick={() => setAmount(tokenInBalance)}
-                          className="px-1.5 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-black dark:text-white font-bold text-[8px] uppercase tracking-wider transition-colors cursor-pointer"
+                          disabled={isFetchingBalance}
+                          onClick={() => setAmount(formatUnitsExact(tokenInBalance, tokenInDecimals))}
+                          className="px-1.5 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-black dark:text-white font-bold text-[8px] uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           MAX
                         </button>
@@ -938,22 +974,27 @@ export default function DashboardPage() {
                 </div>
                 <input
                   id="amount-input"
-                  type="number"
-                  step="0.000001"
-                  min="0.000001"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   required
                   value={amount}
-                  onChange={(e) => setAmount(Number(e.target.value))}
+                  onChange={(e) => setAmount(e.target.value)}
                   className={`border bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden transition-colors ${
-                    isConnected && tokenInBalance !== null && amount > tokenInBalance
+                    isInsufficientBalance || isInvalidAmount
                       ? 'border-red-500 dark:border-red-500 focus:border-red-500'
                       : 'border-neutral-200 dark:border-neutral-700 focus:border-neutral-400 dark:focus:border-neutral-500'
                   }`}
                   placeholder="1.0"
                 />
-                {isConnected && tokenInBalance !== null && amount > tokenInBalance && (
+                {isInvalidAmount && (
                   <span className="text-[9px] text-red-500 font-semibold normal-case">
-                    Insufficient {tokenIn} balance ({tokenInBalance.toFixed(4)} available)
+                    Enter a valid amount (up to {tokenInDecimals} decimal places)
+                  </span>
+                )}
+                {isInsufficientBalance && (
+                  <span className="text-[9px] text-red-500 font-semibold normal-case">
+                    Insufficient {tokenIn} balance ({formatUnitsExact(tokenInBalance, tokenInDecimals)} available)
                   </span>
                 )}
               </div>
@@ -1049,7 +1090,8 @@ export default function DashboardPage() {
                   isPaused ||
                   !isConnected ||
                   tokenIn === tokenOut ||
-                  (isConnected && tokenInBalance !== null && amount > tokenInBalance)
+                  isAmountMissing ||
+                  isInsufficientBalance
                 }
                 className="mt-2 w-full rounded-full bg-black dark:bg-white py-3 text-center text-xs font-bold text-white dark:text-black uppercase hover:bg-neutral-800 dark:hover:bg-neutral-200 transition-colors disabled:opacity-50 cursor-pointer shadow-xs"
               >
@@ -1061,7 +1103,9 @@ export default function DashboardPage() {
                   ? 'Connect Wallet to Deploy'
                   : tokenIn === tokenOut
                   ? 'Select Different Tokens'
-                  : isConnected && tokenInBalance !== null && amount > tokenInBalance
+                  : isAmountMissing
+                  ? 'Enter a Valid Amount'
+                  : isInsufficientBalance
                   ? `Insufficient ${tokenIn} Balance`
                   : 'Deploy Order'}
               </button>

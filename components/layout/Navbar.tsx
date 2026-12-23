@@ -78,7 +78,7 @@ export default function Navbar() {
         {/* Desktop Navigation using resizable NavBody */}
         <NavBody>
           {/* Logo */}
-          <Link href="/" className="relative z-20 flex items-center gap-2 group cursor-pointer shrink-0 justify-self-start">
+          <Link href="/" className="relative z-20 flex items-center gap-2 group cursor-pointer shrink-0">
             <Image src="/windmill-logo.svg" alt="Windmill" width={36} height={36} priority className="shrink-0" />
             <span className="font-sans text-base font-bold tracking-tight text-black dark:text-white">
               WINDMILL
@@ -89,23 +89,23 @@ export default function Navbar() {
           <NavItems items={navItems} />
 
           {/* Wallet Actions & Theme Switcher */}
-          <div className="relative z-30 flex min-w-0 max-w-full items-center gap-1.5 shrink-0 justify-self-end pointer-events-auto xl:gap-2 2xl:gap-2.5">
+          <div className="relative z-30 flex min-w-0 items-center gap-1.5 shrink-0 pointer-events-auto xl:gap-2">
             {/* Theme Toggle Button */}
             <ThemeToggle />
 
             {isConnected ? (
               <div className="flex min-w-0 items-center gap-1.5 xl:gap-2">
                 {/* Network select indicator */}
-                <div className="relative" ref={networkDropdownRef}>
+                <div className="relative min-w-0" ref={networkDropdownRef}>
                   <button
                     type="button"
                     aria-expanded={networkDropdownOpen}
                     onClick={() => setNetworkDropdownOpen(!networkDropdownOpen)}
-                    className={`${desktopPillBase} max-w-[130px] gap-2 border border-neutral-200 bg-neutral-100 uppercase tracking-wider text-black hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 cursor-pointer 2xl:max-w-none`}
+                    className={`${desktopPillBase} max-w-[110px] gap-1.5 !px-2.5 border border-neutral-200 bg-neutral-100 uppercase tracking-wider text-black hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 cursor-pointer xl:max-w-[130px] xl:!px-3`}
                   >
                     <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
                     <span className="truncate">{network}</span>
-                    <span aria-hidden="true" className="text-[10px] leading-none">▾</span>
+                    <span aria-hidden="true" className="text-[10px] leading-none shrink-0">▾</span>
                   </button>
                   {networkDropdownOpen && (
                     <div className="absolute right-0 mt-2 w-32 rounded-2xl border border-neutral-200 bg-white p-1.5 shadow-2xl z-50 dark:border-neutral-800 dark:bg-neutral-900">
@@ -130,7 +130,7 @@ export default function Navbar() {
                 <NavbarButton
                   onClick={disconnectWallet}
                   variant="dark"
-                  className={`${desktopPillBase} !px-3.5 !py-0 border-none bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 2xl:!px-4`}
+                  className={`${desktopPillBase} max-w-[135px] truncate !px-3 !py-0 border-none bg-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 xl:!px-3.5`}
                 >
                   {address}
                 </NavbarButton>
@@ -139,7 +139,7 @@ export default function Navbar() {
               <NavbarButton
                 onClick={() => setWalletModalOpen(true)}
                 variant="dark"
-                className={`${desktopPillBase} !px-3.5 !py-0 border-none bg-black text-white shadow-sm hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 2xl:!px-4`}
+                className={`${desktopPillBase} !px-3.5 !py-0 border-none bg-black text-white shadow-sm hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200 xl:!px-4`}
               >
                 Connect Wallet
               </NavbarButton>
