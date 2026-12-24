@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useRef, useCallback, useId } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Loader2, AlertCircle } from 'lucide-react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -22,7 +22,6 @@ export default function TermsOfUseModal() {
 
   const modalRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-  const titleId = useId();
 
   useEffect(() => {
     const today = getTodayUTCDateString();
@@ -154,7 +153,7 @@ export default function TermsOfUseModal() {
       ref={modalRef}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={titleId}
+      aria-label="Terms of Use"
       tabIndex={-1}
       onKeyDown={handleKeyDown}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -164,36 +163,32 @@ export default function TermsOfUseModal() {
         className="absolute inset-0 bg-black/40 backdrop-blur-sm"
       />
 
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 text-black dark:text-white shadow-2xl transition-all duration-300 flex flex-col max-h-[85vh]">
-        <div className="mb-4 flex items-center justify-between shrink-0">
-          <h3 id={titleId} className="text-xl font-bold tracking-tight text-black dark:text-white">
-            Terms of Use
-          </h3>
-        </div>
-
-        <div
-          className="my-2 flex-1 overflow-y-auto rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950 p-4 text-xs font-sans text-neutral-700 dark:text-neutral-300 leading-relaxed select-text [&_h1]:text-xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:pb-1 [&_h1]:border-b [&_h1]:border-neutral-200 dark:[&_h1]:border-neutral-800 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-black dark:[&_h2]:text-white [&_h2]:mt-5 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-neutral-800 dark:[&_h3]:text-neutral-200 [&_h3]:mt-4 [&_h3]:mb-1 [&_p]:my-2 [&_ul]:list-disc [&_ul]:list-inside [&_ul]:my-2 [&_ul]:pl-2 [&_li]:my-1 [&_hr]:my-4 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_strong]:font-semibold [&_strong]:text-black dark:[&_strong]:text-white [&_a]:text-cyan-500 dark:[&_a]:text-cyan-400 [&_a]:underline hover:[&_a]:text-cyan-600 dark:hover:[&_a]:text-cyan-300 [&_a]:transition-colors"
-        >
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-12 text-neutral-500">
-              <Loader2 className="w-6 h-6 animate-spin mb-2 text-black dark:text-white" />
-              <span>Loading Terms of Use...</span>
-            </div>
-          ) : error ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-neutral-400">
-              <AlertCircle className="w-8 h-8 text-rose-500 mb-2" />
-              <p className="mb-3">Unable to load Terms of Use content from source.</p>
-              <button
-                type="button"
-                onClick={fetchTerms}
-                className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-neutral-100 hover:bg-neutral-200 text-black dark:bg-neutral-800 dark:hover:bg-neutral-700 dark:text-white transition-colors cursor-pointer"
-              >
-                Retry
-              </button>
-            </div>
-          ) : (
-            <div dangerouslySetInnerHTML={{ __html: htmlContent }} />
-          )}
+      <div className="relative w-full min-w-0 max-w-2xl overflow-hidden rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 text-black dark:text-white shadow-2xl transition-all duration-300 flex flex-col max-h-[85vh]">
+        <div className="min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-950">
+          <div
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden break-words [overflow-wrap:anywhere] p-4 text-xs font-sans text-neutral-700 dark:text-neutral-300 leading-relaxed select-text [&_h1]:text-xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white [&_h1]:mt-0 [&_h1]:mb-2 [&_h1]:pb-1 [&_h1]:border-b [&_h1]:border-neutral-200 dark:[&_h1]:border-neutral-800 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-black dark:[&_h2]:text-white [&_h2]:mt-5 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-neutral-800 dark:[&_h3]:text-neutral-200 [&_h3]:mt-4 [&_h3]:mb-1 [&_p]:my-2 [&_ul]:list-disc [&_ul]:list-inside [&_ul]:my-2 [&_ul]:pl-2 [&_li]:my-1 [&_hr]:my-4 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_strong]:font-semibold [&_strong]:text-black dark:[&_strong]:text-white [&_a]:text-cyan-500 dark:[&_a]:text-cyan-400 [&_a]:underline hover:[&_a]:text-cyan-600 dark:hover:[&_a]:text-cyan-300 [&_a]:transition-colors [&_a]:break-all [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto"
+          >
+            {loading ? (
+              <div className="flex flex-col items-center justify-center py-12 text-neutral-500">
+                <Loader2 className="w-6 h-6 animate-spin mb-2 text-black dark:text-white" />
+                <span>Loading Terms of Use...</span>
+              </div>
+            ) : error ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center text-neutral-400">
+                <AlertCircle className="w-8 h-8 text-rose-500 mb-2" />
+                <p className="mb-3">Unable to load Terms of Use content from source.</p>
+                <button
+                  type="button"
+                  onClick={fetchTerms}
+                  className="px-4 py-1.5 text-xs font-semibold rounded-lg bg-neutral-100 hover:bg-neutral-200 text-black dark:bg-neutral-800 dark:hover:bg-neutral-700 dark:text-white transition-colors cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : (
+              <div className="min-w-0" dangerouslySetInnerHTML={{ __html: htmlContent }} />
+            )}
+          </div>
         </div>
 
         <div className="mt-4 pt-4 border-t border-neutral-100 dark:border-neutral-800 flex flex-col gap-4 shrink-0">
