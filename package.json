@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "keeper:server": "node scripts/keeper-server.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",

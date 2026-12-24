@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import WalletModal from '@/components/wallet/WalletModal';
 import { useScrollRevealChildren } from '@/hooks/useScrollReveal';
 import { useContract } from '@/hooks/useContract';
-import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
+import { KEEPER_API_URL, recheckKeeperApiAvailable, useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { Monitor, Activity, Zap, CheckCircle2, Percent, Fuel, Search, RefreshCw, Play, Square, Terminal, Loader2 } from 'lucide-react';
 import CodeBlock from '@/components/ui/CodeBlock';
 
@@ -17,8 +17,12 @@ function KeeperBotPanel() {
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [rechecking, setRechecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
+  const [dryRun, setDryRun] = useState(false);
+  const [bridgePort, setBridgePort] = useState<number | null>(null);
+  const [keeperRepoFound, setKeeperRepoFound] = useState<boolean | null>(null);
   const logEndRef = useRef<HTMLDivElement>(null);
 
   // Scroll to bottom whenever new logs arrive
@@ -31,17 +35,29 @@ function KeeperBotPanel() {
     if (apiAvailable !== true) return;
 
     try {
-      const res = await fetch('/api/keeper');
+      const res = await fetch(KEEPER_API_URL, { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
-      setRunning(data.running);
-      setPid(data.pid);
-      setStartedAt(data.startedAt);
+      setRunning(Boolean(data.running));
+      setPid(data.pid ?? null);
+      setStartedAt(data.startedAt ?? null);
       setLogs(data.logs ?? []);
+      setBridgePort(typeof data.port === 'number' ? data.port : null);
+      setKeeperRepoFound(typeof data.keeperAvailable === 'boolean' ? data.keeperAvailable : null);
     } catch {
       // network blip — ignore
     }
   }, [apiAvailable]);
+
+  const handleRecheck = async () => {
+    setRechecking(true);
+    setError(null);
+    try {
+      await recheckKeeperApiAvailable();
+    } finally {
+      setRechecking(false);
+    }
+  };
 
   // Initial fetch on mount
   useEffect(() => {
@@ -66,10 +82,10 @@ function KeeperBotPanel() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/keeper', {
+      const res = await fetch(KEEPER_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'start' }),
+        body: JSON.stringify({ action: 'start', dryRun }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -92,7 +108,7 @@ function KeeperBotPanel() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/keeper', {
+      const res = await fetch(KEEPER_API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'stop' }),
@@ -174,10 +190,37 @@ function KeeperBotPanel() {
 
       {serverUnavailable && (
         <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-          <p className="font-semibold mb-1">Keeper API not loaded</p>
-          <p className="text-xs leading-relaxed">
-            To enable these controls, run the app with the Next.js server (<code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run dev</code> or <code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run start</code>) so <code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">/api/keeper</code> is available, or follow the CLI keeper setup guide below.
-          </p>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <p className="font-semibold mb-1">Local keeper bridge not connected</p>
+              <p className="text-xs leading-relaxed">
+                Start the local keeper bridge with{' '}
+                <code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">npm run keeper:server</code>{' '}
+                so this panel can connect to{' '}
+                <code className="font-mono whitespace-nowrap bg-amber-100/80 dark:bg-amber-900/50 px-1.5 py-0.5 rounded">{KEEPER_API_URL}</code>, or follow the CLI keeper setup guide below.
+              </p>
+            </div>
+            <button
+              onClick={handleRecheck}
+              disabled={rechecking}
+              className="inline-flex items-center justify-center gap-1.5 shrink-0 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-white/80 dark:bg-amber-950/80 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-white dark:hover:bg-amber-900/60 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${rechecking ? 'animate-spin' : ''}`} />
+              {rechecking ? 'Checking...' : 'Check Connection'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {apiAvailable === true && (
+        <div className="mb-4 text-[11px] font-mono text-neutral-500 dark:text-neutral-400 flex flex-wrap items-center gap-2">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+          <span>Bridge connected{bridgePort ? ` on port ${bridgePort}` : ''}</span>
+          {keeperRepoFound === false && (
+            <span className="text-amber-600 dark:text-amber-400">
+              · Windmill-EVM-Keeper repo not found next to WebUI (set KEEPER_DIR)
+            </span>
+          )}
         </div>
       )}
 
@@ -231,6 +274,23 @@ function KeeperBotPanel() {
           <RefreshCw className="w-3.5 h-3.5" />
           Refresh
         </button>
+
+        <label
+          className={`flex items-center gap-2 px-3 py-2 text-xs font-medium select-none ${
+            apiAvailable === true
+              ? 'text-neutral-600 dark:text-neutral-300 cursor-pointer'
+              : 'text-neutral-400 dark:text-neutral-500 cursor-not-allowed'
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={dryRun}
+            onChange={(e) => setDryRun(e.target.checked)}
+            disabled={apiAvailable !== true || running}
+            className="accent-black dark:accent-white"
+          />
+          Dry Run
+        </label>
       </div>
 
       {/* Live log viewer */}
@@ -286,7 +346,7 @@ export default function KeepersPage() {
 
     const checkKeeperStatus = async () => {
       try {
-        const res = await fetch('/api/keeper');
+        const res = await fetch(KEEPER_API_URL, { cache: 'no-store' });
         if (res.ok) {
           const data = await res.json();
           setKeeperRunning(Boolean(data.running));
@@ -517,7 +577,7 @@ export default function KeepersPage() {
                   <div className="h-8 w-8 rounded-full bg-black dark:bg-white text-white dark:text-black flex items-center justify-center text-xs font-bold shrink-0">
                     1
                   </div>
-                  <div className="flex-1 flex flex-col gap-2">
+                  <div className="flex-1 min-w-0 flex flex-col gap-2">
                     <h4 className="text-sm font-bold text-black dark:text-white">Clone & Install</h4>
                     <CodeBlock
                       platforms={{
@@ -534,7 +594,7 @@ export default function KeepersPage() {
                   <div className="h-8 w-8 rounded-full bg-black dark:bg-white text-white dark:text-black flex items-center justify-center text-xs font-bold shrink-0">
                     2
                   </div>
-                  <div className="flex-1 flex flex-col gap-3">
+                  <div className="flex-1 min-w-0 flex flex-col gap-3">
                     <h4 className="text-sm font-bold text-black dark:text-white">Configure Environment</h4>
                     <CodeBlock
                       label="Copy environment template"
@@ -562,7 +622,7 @@ DRY_RUN=false`}
                   <div className="h-8 w-8 rounded-full bg-black dark:bg-white text-white dark:text-black flex items-center justify-center text-xs font-bold shrink-0">
                     3
                   </div>
-                  <div className="flex-1 flex flex-col gap-3">
+                  <div className="flex-1 min-w-0 flex flex-col gap-3">
                     <h4 className="text-sm font-bold text-black dark:text-white">Run the Keeper</h4>
                     <CodeBlock
                       label="1. Dry run test (simulation only, no transactions)"

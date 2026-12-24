@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
-import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
+import { KEEPER_API_URL, useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
 import WalletModal from '@/components/wallet/WalletModal';
 import { Zap, X, ExternalLink, RefreshCw, Layers, CheckCircle2 } from 'lucide-react';
@@ -635,7 +635,7 @@ export default function DashboardPage() {
         // 1. Attempt autonomous keeper backend settlement when a server is available.
         if (keeperApiAvailable === true) {
           try {
-            const res = await fetch('/api/keeper', {
+            const res = await fetch(KEEPER_API_URL, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
