@@ -158,6 +158,8 @@ export default function DashboardPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [settledHistory, setSettledHistory] = useState<SettledMatch[]>([]);
   const [isLoadingOnChain, setIsLoadingOnChain] = useState<boolean>(false);
+  const onChainRequestRef = useRef(0);
+  const lastChainIdRef = useRef<number | null>(null);
 
   // ── Stats ─────────────────────────────────────────────────────────
   const [totalOrders, setTotalOrders] = useState<number | null>(null);
@@ -275,7 +277,25 @@ export default function DashboardPage() {
   
   // ── Fetch on-chain data ───────────────────────────────────────────
   const fetchOnChainData = useCallback(async () => {
-    if (!isReady || !chainId) return;
+    const requestId = ++onChainRequestRef.current;
+
+    if (!isReady || !chainId) {
+      lastChainIdRef.current = null;
+      setOrders([]);
+      setSettledHistory([]);
+      setTotalOrders(null);
+      setIsPaused(false);
+      setIsLoadingOnChain(false);
+      return;
+    }
+
+    if (lastChainIdRef.current !== null && lastChainIdRef.current !== chainId) {
+      setOrders([]);
+      setSettledHistory([]);
+      setTotalOrders(null);
+      setIsPaused(false);
+    }
+    lastChainIdRef.current = chainId;
     setIsLoadingOnChain(true);
 
     try {
@@ -286,6 +306,7 @@ export default function DashboardPage() {
         fetchEvents('OrderCancelled'),
         fetchEvents('OrderFilled'),
       ]);
+      if (requestId !== onChainRequestRef.current) return;
 
       const totalCount = totalResult.data !== null ? Number(totalResult.data) : 0;
       if (totalResult.data !== null) setTotalOrders(totalCount);
@@ -350,6 +371,7 @@ export default function DashboardPage() {
           orderPromises.push(readContract('getOrder', [i]));
         }
         const orderResults = await Promise.all(orderPromises);
+        if (requestId !== onChainRequestRef.current) return;
         const fetchedOrders: Order[] = [];
 
         orderResults.forEach((res, idx) => {
@@ -433,11 +455,16 @@ export default function DashboardPage() {
             return { ...withCreatedAt, currentPrice: computeDynamicPrice(withCreatedAt) };
           });
         });
+      } else {
+        setOrders([]);
       }
     } catch (err) {
+      if (requestId !== onChainRequestRef.current) return;
       console.error('Error fetching on-chain data:', err);
     } finally {
-      setIsLoadingOnChain(false);
+      if (requestId === onChainRequestRef.current) {
+        setIsLoadingOnChain(false);
+      }
     }
   }, [isReady, readContract, fetchEvents, chainId]);
 
