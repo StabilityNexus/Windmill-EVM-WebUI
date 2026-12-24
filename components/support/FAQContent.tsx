@@ -12,7 +12,7 @@ const FAQ_ITEMS: FAQItem[] = [
   {
     question: 'How are dynamic curves executed?',
     answer:
-      'Orders specify starting prices and linear slopes. Buyers decrease bids; sellers increase asks, driving natural price convergence until a compatible match occurs.',
+      'Orders specify starting prices and linear slopes. Buyers increase bids; sellers decrease asks, driving natural price convergence until a compatible match occurs.',
   },
   {
     question: 'Is there a transaction fee?',

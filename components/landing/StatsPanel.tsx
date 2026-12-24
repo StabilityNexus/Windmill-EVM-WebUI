@@ -94,12 +94,12 @@ export default function StatsPanel() {
       >
         {STATS.map((stat, idx) => (
           <React.Fragment key={stat.label}>
-            <div className="flex items-center gap-4 flex-1 justify-center sm:justify-start w-full px-4">
+            <div className="flex items-center gap-3 flex-1 sm:flex-auto justify-center min-w-0">
               <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${stat.bgClass} ${stat.textClass}`}>
                 {renderStatIcon(stat.icon || '')}
               </div>
-              <div>
-                <span className="text-xl font-extrabold text-neutral-900 dark:text-white font-sans tracking-tight block">
+              <div className="min-w-0">
+                <span className="text-xl font-extrabold text-neutral-900 dark:text-white font-sans tracking-tight block whitespace-nowrap">
                   {stat.value}
                 </span>
                 <span className="text-xs font-semibold text-neutral-400 dark:text-neutral-500">
@@ -108,7 +108,7 @@ export default function StatsPanel() {
               </div>
             </div>
             {idx < STATS.length - 1 && (
-              <div className="hidden sm:block w-[1px] h-10 bg-neutral-100 dark:bg-neutral-800" />
+              <div className="hidden sm:block w-[1px] h-10 bg-neutral-100 dark:bg-neutral-800 shrink-0" />
             )}
           </React.Fragment>
         ))}
