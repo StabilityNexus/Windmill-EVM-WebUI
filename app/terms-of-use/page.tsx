@@ -9,6 +9,35 @@ import DOMPurify from 'dompurify';
 
 const TERMS_URL = 'https://raw.githubusercontent.com/StabilityNexus/Info/main/TermsOfUse.md';
 
+function formatTermsHtml(html: string): string {
+  const document = new DOMParser().parseFromString(html, 'text/html');
+  const first = document.body.firstElementChild;
+  // The page already provides the document title.
+  if (first?.tagName === 'H1' && first.textContent?.trim().toLowerCase() === 'terms of use') {
+    first.remove();
+  }
+  const paragraphs = Array.from(document.body.children).slice(0, 4);
+  if (
+    paragraphs.length === 4 &&
+    paragraphs.every((element) => element.tagName === 'P') &&
+    ['version', 'effective date:', 'domains:', 'repositories:'].every((label, index) =>
+      paragraphs[index].textContent?.trim().toLowerCase().startsWith(label),
+    )
+  ) {
+    const metadata = document.createElement('div');
+    metadata.className = 'my-6 grid gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/50 sm:grid-cols-2 [&>p]:my-0';
+    paragraphs[0].before(metadata);
+    let node: ChildNode | null = paragraphs[0];
+    while (node) {
+      const next: ChildNode | null = node.nextSibling;
+      metadata.append(node);
+      if (node === paragraphs[3]) break;
+      node = next;
+    }
+  }
+  return document.body.innerHTML;
+}
+
 export default function TermsOfUsePage() {
   const [htmlContent, setHtmlContent] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
@@ -25,7 +54,7 @@ export default function TermsOfUsePage() {
       .then(async (text) => {
         const rawHtml = await marked.parse(text);
         const cleanHtml = DOMPurify.sanitize(rawHtml);
-        setHtmlContent(cleanHtml);
+        setHtmlContent(formatTermsHtml(cleanHtml));
         setLoading(false);
       })
       .catch(() => {
@@ -39,25 +68,25 @@ export default function TermsOfUsePage() {
   }, [fetchTerms]);
 
   return (
-    <main className="w-full min-h-screen bg-background text-foreground pt-28 pb-20 px-6 md:px-12 transition-colors duration-300">
+    <main className="w-full min-w-0 min-h-screen bg-background text-foreground pt-28 pb-16 sm:pb-20 px-4 sm:px-6 lg:px-12 transition-colors duration-300">
       <WalletModal />
 
-      <div className="max-w-4xl mx-auto space-y-12">
+      <div className="mx-auto w-full min-w-0 max-w-3xl space-y-8 sm:space-y-12">
         {/* Header */}
-        <div className="space-y-4 border-b border-neutral-200 dark:border-neutral-800 pb-8">
+        <div className="space-y-3 border-b border-neutral-200 dark:border-neutral-800 pb-6 sm:pb-8">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-50 dark:bg-cyan-950/80 border border-cyan-200 dark:border-cyan-700/50 text-cyan-700 dark:text-cyan-400 text-xs font-semibold uppercase tracking-wider">
             Legal &amp; Compliance
           </div>
-          <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight text-black dark:text-white">
+          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-black dark:text-white">
             Terms of Use
           </h1>
-          <p className="text-neutral-600 dark:text-neutral-400 text-lg">
+          <p className="text-neutral-600 dark:text-neutral-400 text-base sm:text-lg leading-relaxed">
             Terms of Use governing access to and interaction with the Windmill Exchange interface.
           </p>
         </div>
 
         {/* Content Section */}
-        <section className="space-y-6 text-neutral-600 dark:text-neutral-300 leading-relaxed text-sm">
+        <section className="min-w-0 text-neutral-700 dark:text-neutral-300 text-base leading-7">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-20 text-neutral-400">
               <Loader2 className="w-8 h-8 animate-spin mb-3 text-cyan-600 dark:text-cyan-400" />
@@ -77,14 +106,14 @@ export default function TermsOfUsePage() {
             </div>
           ) : (
             <div
-              className="space-y-4 [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white [&_h1]:mt-8 [&_h1]:mb-4 [&_h1]:pb-2 [&_h1]:border-b [&_h1]:border-neutral-200 dark:[&_h1]:border-neutral-800 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-black dark:[&_h2]:text-white [&_h2]:mt-6 [&_h2]:mb-3 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-neutral-800 dark:[&_h3]:text-neutral-200 [&_h3]:mt-4 [&_h3]:mb-2 [&_p]:my-3 [&_p]:text-neutral-600 dark:[&_p]:text-neutral-300 [&_ul]:list-disc [&_ul]:list-inside [&_ul]:space-y-2 [&_ul]:text-neutral-500 dark:[&_ul]:text-neutral-400 [&_ul]:pl-2 [&_li]:my-1 [&_hr]:my-6 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_strong]:font-semibold [&_strong]:text-black dark:[&_strong]:text-white [&_a]:text-cyan-600 dark:[&_a]:text-cyan-400 hover:[&_a]:text-cyan-500 dark:hover:[&_a]:text-cyan-300 [&_a]:underline [&_a]:transition-colors"
+              className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white [&_h2]:mt-10 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-neutral-200 dark:[&_h2]:border-neutral-800 [&_h2]:pb-2 [&_h2]:text-xl sm:[&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:leading-snug [&_h2]:text-black dark:[&_h2]:text-white [&_h3]:mt-6 [&_h3]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-neutral-900 dark:[&_h3]:text-neutral-100 [&_p]:my-4 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-2 [&_hr]:my-8 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_strong]:font-semibold [&_strong]:text-neutral-900 dark:[&_strong]:text-neutral-100 [&_a]:text-cyan-700 dark:[&_a]:text-cyan-400 [&_a]:underline [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_img]:max-w-full"
               dangerouslySetInnerHTML={{ __html: htmlContent }}
             />
           )}
         </section>
 
         {/* Footer Navigation */}
-        <div className="pt-8 border-t border-neutral-200 dark:border-neutral-800 flex justify-between items-center text-sm">
+        <div className="pt-8 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap gap-4 justify-between items-center text-sm">
           <Link href="/" className="text-cyan-600 dark:text-cyan-400 hover:text-cyan-500 dark:hover:text-cyan-300 transition-colors">
             &larr; Back to Windmill Exchange Home
           </Link>
