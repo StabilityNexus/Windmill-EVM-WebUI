@@ -109,6 +109,8 @@ export const STATS: Stat[] = [
 export const WALLET_MESSAGES = {
   noWalletSwitch:
     'No Web3 wallet detected. Please install a wallet extension to switch networks.',
+  noConnectedWallet:
+    'No wallet connected. Please connect a wallet to switch networks.',
   switchRejected: 'Network switch was rejected in your wallet.',
   switchPending:
     'A network switch request is already pending. Please check your wallet extension.',
