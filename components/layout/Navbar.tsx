@@ -5,6 +5,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import { useWallet } from '@/context/WalletContext';
+import { WALLET_MESSAGES } from '@/utils/constants';
+import { AlertCircle, X } from 'lucide-react';
 import {
   Navbar as BaseNavbar,
   NavBody,
@@ -23,7 +25,18 @@ const focusRingClass =
 const desktopPillBase = `inline-flex h-8 items-center justify-center rounded-full px-3.5 text-xs font-bold whitespace-nowrap transition-colors ${focusRingClass}`;
 
 export default function Navbar() {
-  const { isConnected, address, network, setWalletModalOpen, disconnectWallet, switchNetwork } = useWallet();
+  const {
+    isConnected,
+    address,
+    chainId,
+    network,
+    walletModalOpen,
+    walletError,
+    setWalletModalOpen,
+    disconnectWallet,
+    switchNetwork,
+    clearWalletError,
+  } = useWallet();
   const pathname = usePathname();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [networkDropdownOpen, setNetworkDropdownOpen] = useState(false);
@@ -31,6 +44,8 @@ export default function Navbar() {
   const networkDropdownRef = useRef<HTMLDivElement>(null);
 
   const networks = ['Localhost', 'Sepolia', 'Ethereum', 'Base', 'Polygon', 'BSC', 'ETC'];
+  const connectedNetworkLabel = chainId !== null ? network : 'Unknown';
+  const networkDotClass = chainId !== null ? 'bg-emerald-500' : 'bg-amber-400';
 
   useEffect(() => {
     if (!networkDropdownOpen) return;
@@ -73,7 +88,7 @@ export default function Navbar() {
   }));
 
   return (
-    <div className="fixed top-6 left-0 right-0 z-50 flex justify-center w-full pointer-events-none">
+    <div className="fixed top-6 left-0 right-0 z-50 flex flex-col items-center w-full pointer-events-none">
       <BaseNavbar className="w-full max-w-7xl px-4 pointer-events-auto">
         {/* Desktop Navigation using resizable NavBody */}
         <NavBody>
@@ -103,8 +118,8 @@ export default function Navbar() {
                     onClick={() => setNetworkDropdownOpen(!networkDropdownOpen)}
                     className={`${desktopPillBase} max-w-[110px] gap-1.5 !px-2.5 border border-neutral-200 bg-neutral-100 uppercase tracking-wider text-black hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800 cursor-pointer xl:max-w-[130px] xl:!px-3`}
                   >
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                    <span className="truncate">{network}</span>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${networkDotClass}`} />
+                    <span className="truncate">{connectedNetworkLabel}</span>
                     <span aria-hidden="true" className="text-[10px] leading-none shrink-0">▾</span>
                   </button>
                   {networkDropdownOpen && (
@@ -217,8 +232,8 @@ export default function Navbar() {
                     >
                       <span>Network</span>
                       <span className="inline-flex items-center gap-2 uppercase tracking-wider text-neutral-600 dark:text-neutral-300">
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                        <span>{network}</span>
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${networkDotClass}`} />
+                        <span>{connectedNetworkLabel}</span>
                         <span aria-hidden="true" className="text-[10px] leading-none">▾</span>
                       </span>
                     </button>
@@ -231,7 +246,11 @@ export default function Navbar() {
                           <button
                             key={net}
                             type="button"
-                            aria-current={network.toLowerCase() === net.toLowerCase() ? 'true' : undefined}
+                            aria-current={
+                              chainId !== null && network.toLowerCase() === net.toLowerCase()
+                                ? 'true'
+                                : undefined
+                            }
                             onClick={() => {
                               switchNetwork(net);
                               setMobileNetworkDropdownOpen(false);
@@ -273,6 +292,26 @@ export default function Navbar() {
           </MobileNavMenu>
         </MobileNav>
       </BaseNavbar>
+
+      {walletError && !walletModalOpen && (
+        <div
+          role="alert"
+          className="relative z-[70] mt-5 flex w-[calc(100%-2rem)] max-w-md items-start justify-between gap-3 rounded-2xl border border-red-200 bg-white/95 px-4 py-3 text-xs font-medium text-red-700 shadow-lg backdrop-blur-md pointer-events-auto dark:border-red-900/60 dark:bg-neutral-900/95 dark:text-red-300"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <p>{walletError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={clearWalletError}
+            aria-label={WALLET_MESSAGES.dismissError}
+            className="rounded-full p-0.5 text-red-600/80 hover:bg-red-100 hover:text-red-800 dark:text-red-300/80 dark:hover:bg-red-950/60 dark:hover:text-red-200 transition-colors cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
