@@ -83,13 +83,55 @@ function SellCurvePanel() {
   );
 }
 
+function CombinedCurvePanel() {
+  return (
+    <div className="w-full flex flex-col gap-2 p-3 bg-neutral-50/50 dark:bg-neutral-900/60 rounded-xl border border-black/5 dark:border-white/10 shadow-xs">
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[10px] font-bold text-neutral-800 dark:text-neutral-200">BUY AND SELL CURVES</span>
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="whitespace-nowrap text-[9px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 font-semibold">
+            Buy s &gt; 0
+          </span>
+          <span className="whitespace-nowrap text-[9px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400 font-semibold">
+            Sell s &lt; 0
+          </span>
+        </div>
+      </div>
+      <div className="h-16 flex items-end justify-between gap-1.5 border-b border-dashed border-black/5 dark:border-white/10">
+        <div className="flex-1 flex items-end gap-0.5 h-full">
+          <div className="w-full h-5 bg-black dark:bg-white rounded-t-xs opacity-30" />
+          <div className="w-full h-8 bg-black dark:bg-white rounded-t-xs opacity-60" />
+          <div className="w-full h-11 bg-black dark:bg-white rounded-t-xs opacity-80" />
+          <div className="w-full h-14 bg-black dark:bg-white rounded-t-xs" />
+        </div>
+        <div className="flex flex-col items-center justify-center gap-0.5 shrink-0 self-center px-0.5">
+          <div className="h-6 w-6 rounded-full bg-black text-white dark:bg-white dark:text-black flex items-center justify-center shadow-lg">
+            <Zap className="w-3 h-3 fill-current" />
+          </div>
+          <span className="text-[8px] font-bold tracking-widest text-neutral-800 dark:text-neutral-200 uppercase">SWEEP</span>
+        </div>
+        <div className="flex-1 flex items-end gap-0.5 h-full">
+          <div className="w-full h-14 bg-neutral-700 dark:bg-neutral-300 rounded-t-xs opacity-90" />
+          <div className="w-full h-11 bg-neutral-500 dark:bg-neutral-500 rounded-t-xs opacity-80" />
+          <div className="w-full h-8 bg-neutral-400 dark:bg-neutral-600 rounded-t-xs opacity-60" />
+          <div className="w-full h-5 bg-neutral-300 dark:bg-neutral-700 rounded-t-xs opacity-40" />
+        </div>
+      </div>
+      <div className="flex justify-between gap-2 text-[9px] text-neutral-400 dark:text-neutral-500 font-mono">
+        <span className="whitespace-nowrap">Increasing Bid</span>
+        <span className="whitespace-nowrap">Decreasing Ask</span>
+      </div>
+    </div>
+  );
+}
+
 function MockInterfacePanel() {
   return (
     <motion.div
       variants={fadeSlideUp(0.55)}
-      className="relative w-full max-w-3xl rounded-2xl border border-black/5 dark:border-white/10 bg-neutral-50/50 dark:bg-neutral-900/40 p-2 shadow-xl backdrop-blur-md pointer-events-auto transform rotate-x-6 rotate-y-[-3deg] transition-all duration-700 hover:rotate-x-0 hover:rotate-y-0 hover:scale-[1.01]"
+      className="relative w-[88%] max-w-3xl sm:w-full rounded-2xl border border-black/5 dark:border-white/10 bg-neutral-50/50 dark:bg-neutral-900/40 p-2 shadow-xl backdrop-blur-md pointer-events-auto transform rotate-x-6 rotate-y-[-3deg] transition-all duration-700 hover:rotate-x-0 hover:rotate-y-0 hover:scale-[1.01]"
     >
-      <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-950 overflow-hidden shadow-inner aspect-[16/9] flex flex-col">
+      <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-950 overflow-hidden shadow-inner aspect-auto sm:aspect-[16/9] flex flex-col">
         {/* Mock header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-black/5 dark:border-white/10 bg-neutral-50 dark:bg-neutral-900">
           <div className="flex gap-1.5">
@@ -102,18 +144,24 @@ function MockInterfacePanel() {
         </div>
 
         {/* Live Pricing Curves Diagram */}
-        <div className="flex-1 p-6 flex flex-col sm:flex-row gap-6 items-center justify-center bg-white dark:bg-neutral-950">
-          <BuyCurvePanel />
-
-          {/* Connecting Match Action */}
-          <div className="flex flex-col items-center justify-center gap-1 shrink-0">
-            <div className="h-8 w-8 rounded-full bg-black text-white dark:bg-white dark:text-black flex items-center justify-center shadow-lg font-mono font-bold text-xs">
-              <Zap className="w-3.5 h-3.5 fill-current" />
-            </div>
-            <span className="text-[9px] font-bold tracking-widest text-neutral-800 dark:text-neutral-200 uppercase mt-1">SWEEP</span>
+        <div className="flex-1 p-3 sm:p-6 flex flex-col sm:flex-row gap-6 items-center justify-center bg-white dark:bg-neutral-950">
+          <div className="w-full sm:hidden">
+            <CombinedCurvePanel />
           </div>
 
-          <SellCurvePanel />
+          <div className="hidden sm:contents">
+            <BuyCurvePanel />
+
+            {/* Connecting Match Action */}
+            <div className="flex flex-col items-center justify-center gap-1 shrink-0">
+              <div className="h-8 w-8 rounded-full bg-black text-white dark:bg-white dark:text-black flex items-center justify-center shadow-lg font-mono font-bold text-xs">
+                <Zap className="w-3.5 h-3.5 fill-current" />
+              </div>
+              <span className="text-[9px] font-bold tracking-widest text-neutral-800 dark:text-neutral-200 uppercase mt-1">SWEEP</span>
+            </div>
+
+            <SellCurvePanel />
+          </div>
         </div>
       </div>
     </motion.div>
