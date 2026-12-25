@@ -5,6 +5,7 @@ import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
 import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
+import { getOrderTokens, type OrderSide } from '@/lib/orderDirection';
 import {
   currentPriceRay,
   formatPrice,
@@ -18,6 +19,7 @@ import {
   priceFromRay,
   priceToRay,
 } from '@/lib/price';
+import TokenSelect from '@/components/dashboard/TokenSelect';
 import WalletModal from '@/components/wallet/WalletModal';
 import { formatUnits } from 'ethers';
 import { Zap, X, ExternalLink, RefreshCw, Layers, CheckCircle2 } from 'lucide-react';
@@ -87,12 +89,6 @@ function parseUnitsExact(value: string, decimals: number): bigint | null {
 
 
 
-function setSlopeDirection(value: string, negative: boolean): string {
-  const magnitude = value.trim().replace(/^[+-]/, '');
-  if (!magnitude) return value;
-  return negative ? `-${magnitude}` : magnitude;
-}
-
 function shortenAddress(address: string): string {
   if (!address) return 'Unknown';
   return `${address.slice(0, 6)}...${address.slice(-4)}`;
@@ -136,10 +132,11 @@ function DashboardPageContent({
   const keeperApiAvailable = useKeeperApiAvailable();
 
   // ── Form State ────────────────────────────────────────────────────
-  const [orderType, setOrderType] = useState<'Buy' | 'Sell'>('Buy');
-  const [tokenIn, setTokenIn] = useState('WETH');
-  const [tokenOut, setTokenOut] = useState('USDC');
-  const [amount, setAmount] = useState<string>('1');
+  const [orderType, setOrderType] = useState<OrderSide>('Buy');
+  const [baseToken, setBaseToken] = useState('WETH');
+  const [quoteToken, setQuoteToken] = useState('USDC');
+  const { tokenIn, tokenOut } = getOrderTokens(orderType, baseToken, quoteToken);
+  const [amount, setAmount] = useState<string>('');
   const [startPrice, setStartPrice] = useState('3000');
   const [slope, setSlope] = useState('0.2');
   const [minPrice, setMinPrice] = useState('0');
@@ -228,26 +225,25 @@ function DashboardPageContent({
       (o) => o.active && o.maker && o.maker.toLowerCase() === fullAddress.toLowerCase()
     );
   }, [orders, fullAddress]);
-  // Handle Token In change with identical token pair collision prevention
-  const handleTokenInChange = (newSymbol: string) => {
-    setTokenIn(newSymbol);
-    if (newSymbol === tokenOut) {
-      const alternative = availableTokens.find((t) => t.symbol !== newSymbol);
-      if (alternative) {
-        setTokenOut(alternative.symbol);
-      }
-    }
+  // The amount is in the token being paid, so it is cleared when that token changes.
+  const applySelection = (side: OrderSide, base: string, quote: string) => {
+    if (getOrderTokens(side, base, quote).tokenIn !== tokenIn) setAmount('');
+    setOrderType(side);
+    setBaseToken(base);
+    setQuoteToken(quote);
   };
 
-  // Handle Token Out change with identical token pair collision prevention
-  const handleTokenOutChange = (newSymbol: string) => {
-    setTokenOut(newSymbol);
-    if (newSymbol === tokenIn) {
-      const alternative = availableTokens.find((t) => t.symbol !== newSymbol);
-      if (alternative) {
-        setTokenIn(alternative.symbol);
-      }
-    }
+  const handleSideChange = (side: OrderSide) => applySelection(side, baseToken, quoteToken);
+
+  // Picking the other selector's token swaps to an alternative, so the pair never collides.
+  const alternativeTo = (symbol: string) => availableTokens.find((t) => t.symbol !== symbol)?.symbol;
+
+  const handleBaseChange = (base: string) => {
+    applySelection(orderType, base, base === quoteToken ? alternativeTo(base) ?? quoteToken : quoteToken);
+  };
+
+  const handleQuoteChange = (quote: string) => {
+    applySelection(orderType, quote === baseToken ? alternativeTo(quote) ?? baseToken : baseToken, quote);
   };
 
   // Fetch live ERC-20 balance of tokenIn for connected wallet
@@ -758,7 +754,7 @@ function DashboardPageContent({
 
           setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
-          setAmount('1');
+          setAmount('');
           fetchOnChainData();
           setTimeout(() => setTxStatus(null), 6000);
           fetchTokenInBalanceRef.current();
@@ -1073,77 +1069,55 @@ function DashboardPageContent({
               <div className="flex gap-2 bg-neutral-50 dark:bg-neutral-800 p-1 rounded-full border border-neutral-100 dark:border-neutral-700">
                 <button
                   type="button"
-                  onClick={() => {
-                    setOrderType('Buy');
-                    setSlope((value) => setSlopeDirection(value, false));
-                  }}
+                  onClick={() => handleSideChange('Buy')}
                   className={`flex-1 py-2 text-center rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                     orderType === 'Buy'
                       ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
                       : 'text-neutral-500 hover:text-black dark:hover:text-white'
                   }`}
                 >
-                  Buy Order (s &gt; 0)
+                  Buy Order
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setOrderType('Sell');
-                    setSlope((value) => setSlopeDirection(value, true));
-                  }}
+                  onClick={() => handleSideChange('Sell')}
                   className={`flex-1 py-2 text-center rounded-full text-[10px] font-bold transition-all cursor-pointer ${
                     orderType === 'Sell'
                       ? 'bg-black text-white dark:bg-white dark:text-black shadow-xs'
                       : 'text-neutral-500 hover:text-black dark:hover:text-white'
                   }`}
                 >
-                  Sell Order (s &lt; 0)
+                  Sell Order
                 </button>
               </div>
 
               {/* Tokens In/Out */}
               <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="token-in-select" className="text-[9px] text-neutral-400 dark:text-neutral-500">
-                    Token In
-                  </label>
-                  <select
-                    id="token-in-select"
-                    value={tokenIn}
-                    onChange={(e) => handleTokenInChange(e.target.value)}
-                    className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden focus:border-neutral-400 dark:focus:border-neutral-500"
-                  >
-                    {availableTokens.map((t) => (
-                      <option key={t.symbol} value={t.symbol}>
-                        {t.logoEmoji} {t.symbol}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="token-out-select" className="text-[9px] text-neutral-400 dark:text-neutral-500">
-                    Token Out
-                  </label>
-                  <select
-                    id="token-out-select"
-                    value={tokenOut}
-                    onChange={(e) => handleTokenOutChange(e.target.value)}
-                    className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden focus:border-neutral-400 dark:focus:border-neutral-500"
-                  >
-                    {availableTokens.map((t) => (
-                      <option key={t.symbol} value={t.symbol}>
-                        {t.logoEmoji} {t.symbol}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <TokenSelect
+                  id="base-token-select"
+                  label="Token"
+                  value={baseToken}
+                  tokens={availableTokens}
+                  onChange={handleBaseChange}
+                />
+                <TokenSelect
+                  id="quote-token-select"
+                  label="Priced In"
+                  value={quoteToken}
+                  tokens={availableTokens}
+                  onChange={handleQuoteChange}
+                />
               </div>
+
+              <p className="text-[10px] font-normal normal-case text-neutral-500 dark:text-neutral-400">
+                You pay <strong>{tokenIn}</strong> and receive <strong>{tokenOut}</strong>.
+              </p>
 
               {/* Amount with Live Balance & [MAX] Fill */}
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between">
                   <label htmlFor="amount-input" className="text-[9px] text-neutral-400 dark:text-neutral-500">
-                    Amount
+                    Amount ({tokenIn})
                   </label>
                   {isConnected && (
                     <div className="flex items-center gap-1.5 text-[9px]">
@@ -1185,7 +1159,7 @@ function DashboardPageContent({
                       ? 'border-red-500 dark:border-red-500 focus:border-red-500'
                       : 'border-neutral-200 dark:border-neutral-700 focus:border-neutral-400 dark:focus:border-neutral-500'
                   }`}
-                  placeholder="1.0"
+                  placeholder="0.0"
                 />
                 {isInvalidAmount && (
                   <span className="text-[9px] text-red-500 font-semibold normal-case">
@@ -1234,9 +1208,6 @@ function DashboardPageContent({
                   className="border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 p-2.5 rounded-xl text-black dark:text-white font-normal focus:outline-hidden"
                   placeholder="0.2"
                 />
-                <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-normal normal-case mt-0.5">
-                  Positive for Buys (increasing bid), negative for Sells (decreasing ask).
-                </span>
                 {formMaxSlope !== undefined && (
                   <span className="text-[9px] text-neutral-400 dark:text-neutral-500 font-normal normal-case">
                     Contract limit: ±{formMaxSlope.toExponential(3)} {formPriceUnit} / second.
