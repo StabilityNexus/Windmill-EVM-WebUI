@@ -1,7 +1,8 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { SUPPORTED_CHAINS } from '@/lib/contractConfig';
+import { SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } from '@/lib/contractConfig';
+import { WALLET_MESSAGES } from '@/utils/constants';
 
 // ─── EIP-1193 Provider interface ────────────────────────────────────
 export interface EthereumProvider {
@@ -112,6 +113,20 @@ function networkNameToChainId(name: string): number | null {
     (c) => c.shortName.toLowerCase() === name.toLowerCase() || c.name.toLowerCase() === name.toLowerCase()
   );
   return entry?.chainId ?? null;
+}
+
+function getWalletErrorDetails(err: unknown): { code?: number; message?: string } {
+  if (typeof err !== 'object' || err === null) return {};
+  const e = err as {
+    code?: unknown;
+    message?: unknown;
+    data?: { originalError?: { code?: unknown } };
+  };
+  const rawCode = e.code ?? e.data?.originalError?.code;
+  return {
+    code: typeof rawCode === 'number' ? rawCode : undefined,
+    message: typeof e.message === 'string' && e.message.trim() !== '' ? e.message : undefined,
+  };
 }
 
 function getWalletErrorMessage(err: unknown): string {
@@ -331,7 +346,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const pendingConnectRef = useRef<string | null>(null);
 
   const address = fullAddress ? shortenAddress(fullAddress) : null;
-  const network = chainId ? chainIdToNetworkName(chainId) : 'Ethereum';
+  // Display-only network label; falls back to DEFAULT_CHAIN_ID only when chainId is null.
+  const network = chainIdToNetworkName(chainId ?? DEFAULT_CHAIN_ID);
   const hasWallet = discoveredWallets.length > 0 || injectedProvider !== null;
   const walletOptions = useMemo(
     () => buildWalletOptions(discoveredWallets, injectedProvider),
@@ -450,6 +466,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     const handleAccountsChanged = (accounts: unknown) => {
       if (!isActive()) return;
+      setWalletError(null);
       const accts = parseAccounts(accounts);
       if (accts.length === 0) {
         invalidateSession();
@@ -464,7 +481,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const handleChainChanged = (newChainId: unknown) => {
       if (!isActive()) return;
       const id = parseChainId(newChainId);
-      if (id !== null) setChainId(id);
+      if (id !== null) {
+        setWalletError(null);
+        setChainId(id);
+      }
     };
 
     const handleDisconnect = () => {
@@ -565,70 +585,169 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setFullAddress(null);
     setChainId(null);
     setConnectedProvider(null);
+    setWalletError(null);
     writeSavedWalletId(null);
   }, []);
 
-  // ── Switch Chain (by chainId) ─────────────────────────────────────
-  const switchChainInternal = useCallback(async (targetChainId: number) => {
-    const eth = connectedProvider;
-    const chain = SUPPORTED_CHAINS[targetChainId];
-    if (!eth || activeProviderRef.current !== eth || !chain) return;
-
-    const epoch = sessionEpochRef.current;
-    const hexChainId = `0x${targetChainId.toString(16)}`;
-    // Trust the wallet's reported chain, not the success of the request.
-    const applyActiveChain = async () => {
-      const activeChainId = await readChainId(eth);
-      if (activeProviderRef.current !== eth || epoch !== sessionEpochRef.current) return;
-      setChainId(activeChainId);
-    };
-
-    try {
-      await eth.request({
-        method: 'wallet_switchEthereumChain',
-        params: [{ chainId: hexChainId }],
-      });
-      await applyActiveChain();
-    } catch (switchError: unknown) {
-      const err = switchError as { code?: number };
-      // Chain not added — try adding it
-      if (err.code === 4902) {
-        try {
-          await eth.request({
-            method: 'wallet_addEthereumChain',
-            params: [
-              {
-                chainId: hexChainId,
-                chainName: chain.name,
-                rpcUrls: [chain.rpcUrl],
-                blockExplorerUrls: [chain.explorerUrl],
-                nativeCurrency: chain.nativeCurrency,
-              },
-            ],
-          });
-          // Adding a chain does not always switch the wallet onto it.
-          await applyActiveChain();
-        } catch (addError) {
-          console.error('Failed to add chain:', addError);
+  const syncChainFromWallet = useCallback(
+    async (eth: EthereumProvider, epoch: number): Promise<number | null> => {
+      try {
+        const actualChainId = parseChainId(await eth.request({ method: 'eth_chainId' }));
+        if (
+          actualChainId !== null &&
+          activeProviderRef.current === eth &&
+          epoch === sessionEpochRef.current
+        ) {
+          setChainId(actualChainId);
         }
-      } else {
-        console.error('Failed to switch chain:', switchError);
+        return actualChainId;
+      } catch {
+        return null;
       }
-    }
-  }, [connectedProvider]);
+    },
+    []
+  );
+
+  // ── Switch Chain (by chainId) ─────────────────────────────────────
+  const switchChainInternal = useCallback(
+    async (targetChainId: number) => {
+      setWalletError(null);
+
+      const eth = connectedProvider;
+      if (!isConnected || !eth || activeProviderRef.current !== eth) {
+        const walletAvailable =
+          discoveredWalletsRef.current.length > 0 || getInjectedProvider() !== null;
+        setWalletError(
+          walletAvailable ? WALLET_MESSAGES.noConnectedWallet : WALLET_MESSAGES.noWalletSwitch
+        );
+        return;
+      }
+
+      const chain = SUPPORTED_CHAINS[targetChainId];
+      if (!chain) {
+        setWalletError(WALLET_MESSAGES.unsupportedNetwork);
+        return;
+      }
+
+      const epoch = sessionEpochRef.current;
+      const isCurrentSession = () =>
+        activeProviderRef.current === eth && epoch === sessionEpochRef.current;
+      const hexChainId = `0x${targetChainId.toString(16)}`;
+
+      try {
+        await eth.request({
+          method: 'wallet_switchEthereumChain',
+          params: [{ chainId: hexChainId }],
+        });
+        if (!isCurrentSession()) return;
+
+        const actualChainId = await syncChainFromWallet(eth, epoch);
+        if (!isCurrentSession()) return;
+        if (actualChainId === null) {
+          setWalletError(WALLET_MESSAGES.chainVerifyFailed);
+        } else if (actualChainId !== targetChainId) {
+          setWalletError(WALLET_MESSAGES.switchMismatch(chain.shortName));
+        }
+      } catch (switchError: unknown) {
+        if (!isCurrentSession()) return;
+        const { code, message } = getWalletErrorDetails(switchError);
+
+        if (code === 4001) {
+          setWalletError(WALLET_MESSAGES.switchRejected);
+          return;
+        }
+
+        if (code === -32002) {
+          setWalletError(WALLET_MESSAGES.switchPending);
+          return;
+        }
+
+        // Chain not added — try adding it, then verify or switch explicitly
+        if (code === 4902) {
+          try {
+            await eth.request({
+              method: 'wallet_addEthereumChain',
+              params: [
+                {
+                  chainId: hexChainId,
+                  chainName: chain.name,
+                  rpcUrls: [chain.rpcUrl],
+                  blockExplorerUrls: [chain.explorerUrl],
+                  nativeCurrency: chain.nativeCurrency,
+                },
+              ],
+            });
+          } catch (addError: unknown) {
+            if (!isCurrentSession()) return;
+            const addErr = getWalletErrorDetails(addError);
+            if (addErr.code === 4001) {
+              setWalletError(WALLET_MESSAGES.addRejected(chain.shortName));
+            } else {
+              setWalletError(addErr.message || WALLET_MESSAGES.addFailed(chain.shortName));
+            }
+            return;
+          }
+
+          if (!isCurrentSession()) return;
+          // Adding a chain does not guarantee the wallet switched to it
+          let actualChainId = await syncChainFromWallet(eth, epoch);
+          if (!isCurrentSession()) return;
+          if (actualChainId !== targetChainId) {
+            try {
+              await eth.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: hexChainId }],
+              });
+              if (!isCurrentSession()) return;
+              actualChainId = await syncChainFromWallet(eth, epoch);
+              if (!isCurrentSession()) return;
+            } catch (postAddSwitchError: unknown) {
+              if (!isCurrentSession()) return;
+              const postErr = getWalletErrorDetails(postAddSwitchError);
+              await syncChainFromWallet(eth, epoch);
+              if (!isCurrentSession()) return;
+              if (postErr.code === 4001) {
+                setWalletError(WALLET_MESSAGES.addSwitchRejected(chain.shortName));
+              } else {
+                setWalletError(postErr.message || WALLET_MESSAGES.addedNotSwitched(chain.shortName));
+              }
+              return;
+            }
+          }
+
+          if (actualChainId === null) {
+            setWalletError(WALLET_MESSAGES.chainVerifyFailed);
+          } else if (actualChainId !== targetChainId) {
+            setWalletError(WALLET_MESSAGES.addedNotSwitched(chain.shortName));
+          }
+          return;
+        }
+
+        setWalletError(message || WALLET_MESSAGES.switchFailed);
+      }
+    },
+    [connectedProvider, isConnected, syncChainFromWallet]
+  );
 
   // ── Switch Network (by name — for navbar dropdown) ────────────────
   const switchNetwork = useCallback(
     (newNetwork: string) => {
       const targetChainId = networkNameToChainId(newNetwork);
-      if (targetChainId !== null) void switchChainInternal(targetChainId);
+      if (targetChainId === null) {
+        setWalletError(WALLET_MESSAGES.unsupportedNetwork);
+        return;
+      }
+      void switchChainInternal(targetChainId);
     },
     [switchChainInternal]
   );
 
-  const switchChain = useCallback(async (targetChainId: number) => {
-    await switchChainInternal(targetChainId);
-  }, [switchChainInternal]);
+  const switchChain = useCallback(
+    async (targetChainId: number) => {
+      await switchChainInternal(targetChainId);
+    },
+    [switchChainInternal]
+  );
 
   // ── Context Value ─────────────────────────────────────────────────
   return (
