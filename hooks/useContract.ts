@@ -22,6 +22,62 @@ export interface WalletSession {
 
 const SESSION_CHANGED_ERROR = 'The connected wallet changed during this operation. Review the details and try again.';
 
+function chainIdFromRpc(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value;
+  if (typeof value === 'string' && /^0x[0-9a-f]+$/i.test(value)) {
+    const id = parseInt(value, 16);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+  return null;
+}
+
+async function readTransactionReceipt(
+  txHash: string,
+  provider: EthereumProvider | null,
+  chainId: number | null
+): Promise<{ status?: string } | null> {
+  const rpcUrl = chainId ? SUPPORTED_CHAINS[chainId]?.rpcUrl || null : null;
+  let walletChainId: number | null = null;
+
+  if (provider) {
+    try {
+      walletChainId = chainIdFromRpc(await provider.request({ method: 'eth_chainId' }));
+    } catch {
+      walletChainId = null;
+    }
+  }
+
+  // The wallet can only see receipts for the chain it is currently on.
+  if (provider && chainId && walletChainId === chainId) {
+    return (await provider.request({
+      method: 'eth_getTransactionReceipt',
+      params: [txHash],
+    })) as { status?: string } | null;
+  }
+
+  if (rpcUrl) {
+    const resp = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'eth_getTransactionReceipt',
+        params: [txHash],
+      }),
+    });
+    const json = await resp.json();
+    if (json.error) throw new Error(json.error.message);
+    return (json.result ?? null) as { status?: string } | null;
+  }
+
+  if (!provider) return null;
+  return (await provider.request({
+    method: 'eth_getTransactionReceipt',
+    params: [txHash],
+  })) as { status?: string } | null;
+}
+
 /**
  * useContract — provides helpers for interacting with WindmillExchange
  * and ERC20 token contracts via the connected wallet or public RPC fallback.
@@ -144,16 +200,25 @@ export function useContract() {
         const iface = new Interface(WINDMILL_EXCHANGE_ABI);
         const calldata = iface.encodeFunctionData(method, args as never[]);
 
+        const live = currentSession(session);
+        if (!live) {
+          return { txHash: null, error: SESSION_CHANGED_ERROR };
+        }
+        const liveContractAddress = SUPPORTED_CHAINS[live.chainId]?.contractAddress || null;
+        if (!liveContractAddress) {
+          return { txHash: null, error: 'Wallet not connected or no contract address' };
+        }
+
         const txParams: Record<string, string> = {
-          from: session.fullAddress,
-          to: activeContractAddress,
+          from: live.fullAddress,
+          to: liveContractAddress,
           data: calldata,
         };
         if (value) {
           txParams.value = value;
         }
 
-        const txHash = (await session.provider.request({
+        const txHash = (await live.provider.request({
           method: 'eth_sendTransaction',
           params: [txParams],
         })) as string;
@@ -175,19 +240,17 @@ export function useContract() {
         session,
       }: { timeoutMs?: number; pollMs?: number; session?: WalletSession | null } = {}
     ): Promise<{ status: 'success' | 'reverted' | 'timeout' | 'error'; error: string | null }> => {
-      // Poll the wallet that sent the transaction, even if the user switched since.
+      // Poll the chain that sent the transaction, even if the wallet later switched networks.
       const receiptProvider = session?.provider ?? sessionRef.current.provider;
-      if (!receiptProvider) {
+      const receiptChainId = session?.chainId ?? sessionRef.current.chainId;
+      if (!receiptProvider && !receiptChainId) {
         return { status: 'error', error: 'Wallet not connected' };
       }
 
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         try {
-          const receipt = (await receiptProvider.request({
-            method: 'eth_getTransactionReceipt',
-            params: [txHash],
-          })) as { status?: string } | null;
+          const receipt = await readTransactionReceipt(txHash, receiptProvider, receiptChainId);
 
           if (receipt) {
             return receipt.status === '0x1'
@@ -264,9 +327,14 @@ export function useContract() {
         const iface = new Interface(ERC20_ABI);
         const calldata = iface.encodeFunctionData('approve', [spender, amount]);
 
-        const txHash = (await session.provider.request({
+        const live = currentSession(session);
+        if (!live) {
+          return { txHash: null, error: SESSION_CHANGED_ERROR };
+        }
+
+        const txHash = (await live.provider.request({
           method: 'eth_sendTransaction',
-          params: [{ from: session.fullAddress, to: tokenAddress, data: calldata }],
+          params: [{ from: live.fullAddress, to: tokenAddress, data: calldata }],
         })) as string;
 
         return { txHash, error: null };

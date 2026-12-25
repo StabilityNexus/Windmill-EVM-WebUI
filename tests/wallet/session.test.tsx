@@ -114,6 +114,42 @@ describe('C. Disconnection and session restoration', () => {
     expect(localStorage.getItem(WALLET_SESSION_KEY)).toBeNull();
   });
 
+  it('does not restore a legacy Browser Wallet onto whoever now owns window.ethereum', async () => {
+    const other = new MockProvider({ accounts: [ACCOUNT_B], authorized: true });
+    window.ethereum = other;
+    localStorage.setItem(WALLET_SESSION_KEY, INJECTED_WALLET_ID);
+
+    const { result } = renderWallet();
+    await act(() => settle());
+
+    expect(result.current.wallet.isConnected).toBe(false);
+    expect(result.current.wallet.provider).toBeNull();
+    expect(other.request).not.toHaveBeenCalled();
+    expect(localStorage.getItem(WALLET_SESSION_KEY)).toBeNull();
+  });
+
+  it('does not let a pending restore finish after the user picks an unavailable wallet', async () => {
+    const restoreAccounts = deferred<unknown>();
+    const metamask = announceWallet(new MockProvider({ authorized: true }), METAMASK);
+    metamask.respond('eth_accounts', () => restoreAccounts.promise);
+    localStorage.setItem(WALLET_SESSION_KEY, 'io.metamask');
+
+    const { result } = renderWallet();
+    await waitFor(() => expect(metamask.callsTo('eth_accounts').length).toBeGreaterThan(0));
+
+    await act(() => result.current.wallet.connectWallet('me.rainbow'));
+    expect(result.current.wallet.walletError).toMatch(/Rainbow is not installed/);
+
+    await act(async () => {
+      restoreAccounts.resolve([ACCOUNT_A]);
+      await settle(50);
+    });
+
+    expect(result.current.wallet.isConnected).toBe(false);
+    expect(result.current.wallet.provider).toBeNull();
+    expect(metamask.listenerCount()).toBe(0);
+  });
+
   it('Test 22: a manual wallet choice wins over a restore that is still running', async () => {
     const restoreAccounts = deferred<unknown>();
     const metamask = announceWallet(new MockProvider({ authorized: true }), METAMASK);

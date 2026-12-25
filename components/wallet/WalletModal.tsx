@@ -217,7 +217,7 @@ export default function WalletModal() {
                 </p>
               </div>
             )}
-            <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
+            <div className="wallet-list flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
             {walletOptions.map((wallet) => {
               return (
                 <button

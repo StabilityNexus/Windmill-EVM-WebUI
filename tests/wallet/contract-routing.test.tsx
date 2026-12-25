@@ -12,6 +12,7 @@ import {
   ACCOUNT_A,
   ACCOUNT_B,
   COINBASE,
+  LOCALHOST,
   METAMASK,
   MockProvider,
   TX_HASH,
@@ -19,6 +20,24 @@ import {
   deferred,
   encodeTokens,
 } from '../helpers/mockWallet';
+
+let ethersImportGate = Promise.resolve();
+
+vi.mock('ethers', async (importOriginal) => {
+  await ethersImportGate;
+  return importOriginal();
+});
+
+function holdEthersImport() {
+  let release = () => {};
+  ethersImportGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    ethersImportGate = Promise.resolve();
+    release();
+  };
+}
 
 const SEPOLIA_ID = 11155111;
 const EXCHANGE = SUPPORTED_CHAINS[SEPOLIA_ID].contractAddress;
@@ -99,6 +118,7 @@ describe('E. Contract interactions and transaction routing', () => {
 
     const session = view.result.current.contract.captureSession();
     const approval = view.result.current.contract.approveERC20(WETH, EXCHANGE, '1000', session);
+    await waitFor(() => expect(metamask.callsTo('eth_sendTransaction')).toHaveLength(1));
     await act(() => view.result.current.wallet.connectWallet('com.coinbase.wallet'));
     pendingTx.resolve(TX_HASH);
 
@@ -113,6 +133,64 @@ describe('E. Contract interactions and transaction routing', () => {
     expect(next.error).toMatch(/connected wallet changed/);
     expect(coinbase.callsTo('eth_sendTransaction')).toHaveLength(0);
     expect(coinbase.callsTo('eth_getTransactionReceipt')).toHaveLength(0);
+  });
+
+  it('stops a write if the wallet changes while the transaction is being prepared', async () => {
+    const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const coinbase = announceWallet(new MockProvider({ accounts: [ACCOUNT_B] }), COINBASE);
+    const view = await connectedExchange('io.metamask');
+    await waitFor(() => expect(view.result.current.wallet.walletOptions.find((w) => w.id === 'com.coinbase.wallet')?.installed).toBe(true));
+
+    const session = view.result.current.contract.captureSession();
+    const release = holdEthersImport();
+    const write = view.result.current.contract.writeContract('cancelOrder', [1], undefined, session);
+    await act(() => view.result.current.wallet.connectWallet('com.coinbase.wallet'));
+    release();
+
+    const { txHash, error } = await write;
+    expect(txHash).toBeNull();
+    expect(error).toMatch(/connected wallet changed/);
+    expect(metamask.callsTo('eth_sendTransaction')).toHaveLength(0);
+    expect(coinbase.callsTo('eth_sendTransaction')).toHaveLength(0);
+  });
+
+  it('stops an approval if the account changes while the transaction is being prepared', async () => {
+    const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const view = await connectedExchange('io.metamask');
+    const session = view.result.current.contract.captureSession();
+
+    const release = holdEthersImport();
+    const approval = view.result.current.contract.approveERC20(WETH, EXCHANGE, '1000', session);
+    metamask.accounts = [ACCOUNT_B];
+    act(() => metamask.emit('accountsChanged', [ACCOUNT_B]));
+    release();
+
+    const { txHash, error } = await approval;
+    expect(txHash).toBeNull();
+    expect(error).toMatch(/connected wallet changed/);
+    expect(metamask.callsTo('eth_sendTransaction')).toHaveLength(0);
+  });
+
+  it('polls the original chain for a receipt after the wallet switches networks', async () => {
+    const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const view = await connectedExchange('io.metamask');
+    const session = view.result.current.contract.captureSession();
+    const fetchMock = vi.fn(async () => ({
+      json: async () => ({ result: { status: '0x1' } }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    metamask.chainId = LOCALHOST;
+    act(() => metamask.emit('chainChanged', LOCALHOST));
+
+    const receipt = await view.result.current.contract.waitForReceipt(TX_HASH, { session, pollMs: 1 });
+    expect(receipt.status).toBe('success');
+    expect(fetchMock).toHaveBeenCalledWith(
+      SUPPORTED_CHAINS[SEPOLIA_ID].rpcUrl,
+      expect.objectContaining({ method: 'POST' })
+    );
+    expect(metamask.callsTo('eth_getTransactionReceipt')).toHaveLength(0);
+    vi.unstubAllGlobals();
   });
 
   it('Test 37: an account change mid-flow stops the next write', async () => {

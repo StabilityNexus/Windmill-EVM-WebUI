@@ -338,6 +338,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // Bumped whenever a session is published or retired; async results from
   // an older session are dropped.
   const sessionEpochRef = useRef(0);
+  // Bumped whenever the displayed chain changes, so a late eth_chainId read
+  // cannot overwrite a newer network.
+  const chainEpochRef = useRef(0);
   // Bumped by every connect/disconnect; only the latest operation may publish.
   const operationRef = useRef(0);
   // Once the user connects or disconnects, startup restore never runs again.
@@ -360,6 +363,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setFullAddress(account);
     setIsConnected(true);
     setConnectedProvider(eth);
+    chainEpochRef.current += 1;
     setChainId(nextChainId);
     writeSavedWalletId(walletId);
   };
@@ -370,6 +374,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     sessionEpochRef.current += 1;
     setIsConnected(false);
     setFullAddress(null);
+    chainEpochRef.current += 1;
     setChainId(null);
   };
 
@@ -406,6 +411,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     // whichever extension owns window.ethereum.
     const savedId = readSavedWalletId();
     if (!savedId) return;
+
+    // A legacy provider has no stable identity across reloads. Restoring
+    // "injected" would attach to whichever extension now owns window.ethereum.
+    if (savedId === INJECTED_WALLET_ID) {
+      writeSavedWalletId(null);
+      return;
+    }
 
     const resolved = resolveWallet(savedId, discoveredWalletsRef.current, getInjectedProvider());
     // The saved wallet may still announce later; try again then.
@@ -457,9 +469,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const isActive = () => activeProviderRef.current === eth;
 
     const applyChain = (epoch: number) => {
+      const chainEpoch = chainEpochRef.current;
       void readChainId(eth)
         .then((id) => {
-          if (isActive() && epoch === sessionEpochRef.current) setChainId(id);
+          if (isActive() && epoch === sessionEpochRef.current && chainEpoch === chainEpochRef.current) {
+            chainEpochRef.current += 1;
+            setChainId(id);
+          }
         })
         .catch(() => {});
     };
@@ -483,6 +499,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const id = parseChainId(newChainId);
       if (id !== null) {
         setWalletError(null);
+        chainEpochRef.current += 1;
         setChainId(id);
       }
     };
@@ -498,6 +515,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     // Catch account/chain changes that happened between the connect-time
     // snapshot and these subscriptions.
     const epoch = sessionEpochRef.current;
+    const chainEpoch = chainEpochRef.current;
     void readSessionSnapshot(eth)
       .then((snapshot) => {
         if (!isActive() || epoch !== sessionEpochRef.current) return;
@@ -507,7 +525,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         }
         setFullAddress(snapshot.account);
         setIsConnected(true);
-        setChainId(snapshot.chainId);
+        if (chainEpoch === chainEpochRef.current) {
+          chainEpochRef.current += 1;
+          setChainId(snapshot.chainId);
+        }
       })
       .catch(() => {});
 
@@ -524,14 +545,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (pendingConnectRef.current === walletId) return;
 
     setWalletError(null);
+    // Any explicit choice cancels a restore, including a wallet that is unavailable.
+    userActedRef.current = true;
     const resolved = resolveWallet(walletId, discoveredWalletsRef.current, getInjectedProvider());
     if (!resolved.ok) {
+      operationRef.current += 1;
       setWalletError(resolved.error);
       return;
     }
 
     // Invalidate any in-flight restore or older connect before prompting.
-    userActedRef.current = true;
     const op = ++operationRef.current;
     const eth = resolved.provider;
     pendingConnectRef.current = walletId;
@@ -583,6 +606,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setConnectingWallet(null);
     setIsConnected(false);
     setFullAddress(null);
+    chainEpochRef.current += 1;
     setChainId(null);
     setConnectedProvider(null);
     setWalletError(null);
@@ -591,13 +615,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const syncChainFromWallet = useCallback(
     async (eth: EthereumProvider, epoch: number): Promise<number | null> => {
+      const chainEpoch = chainEpochRef.current;
       try {
         const actualChainId = parseChainId(await eth.request({ method: 'eth_chainId' }));
         if (
           actualChainId !== null &&
           activeProviderRef.current === eth &&
-          epoch === sessionEpochRef.current
+          epoch === sessionEpochRef.current &&
+          chainEpoch === chainEpochRef.current
         ) {
+          chainEpochRef.current += 1;
           setChainId(actualChainId);
         }
         return actualChainId;

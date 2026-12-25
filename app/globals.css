@@ -163,6 +163,15 @@ body {
   background: #454545;
 }
 
+.wallet-list {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.wallet-list::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+
 /* ── Premium Background patterns ───────────────────────────────── */
 
 .bg-light-mesh {
