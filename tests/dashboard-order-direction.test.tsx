@@ -79,4 +79,24 @@ describe('dashboard order direction', () => {
     expect(screen.getByLabelText('Amount (WETH)')).toBe(amount);
     expect(screen.getByLabelText('Starting Price (USDC per WETH)')).toBeTruthy();
   });
+
+  it('clears the amount when a token collision changes the paid token', async () => {
+    await renderDashboard();
+    const amount = screen.getByLabelText(/^Amount/) as HTMLInputElement;
+    fireEvent.change(amount, { target: { value: '1' } });
+    // A buy pays USDC; picking USDC as the token moves the quote, and the paid token, to WETH.
+    fireEvent.change(screen.getByLabelText('Token'), { target: { value: 'USDC' } });
+
+    expect(screen.getByLabelText('Amount (WETH)')).toBe(amount);
+    expect(amount.value).toBe('');
+  });
+
+  it('corrects a negative slope when Buy is selected again', async () => {
+    await renderDashboard();
+    const slope = screen.getByLabelText(/^Slope/) as HTMLInputElement;
+    fireEvent.change(slope, { target: { value: '-0.5' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Buy Order/ }));
+
+    expect(slope.value).toBe('0.5');
+  });
 });

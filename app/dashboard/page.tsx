@@ -185,31 +185,29 @@ export default function DashboardPage() {
       (o) => o.active && o.maker && o.maker.toLowerCase() === fullAddress.toLowerCase()
     );
   }, [orders, fullAddress]);
-  // The amount is in the token being paid, which changes with the side.
-  const handleSideChange = (side: OrderSide) => {
-    if (side === orderType) return;
+  // The amount is in the token being paid, so it is cleared when that token changes.
+  const applySelection = (side: OrderSide, base: string, quote: string) => {
+    if (getOrderTokens(side, base, quote).tokenIn !== tokenIn) setAmount('');
     setOrderType(side);
-    setAmount('');
+    setBaseToken(base);
+    setQuoteToken(quote);
+  };
+
+  // Runs on every click, so re-selecting a side also corrects the slope's sign.
+  const handleSideChange = (side: OrderSide) => {
+    applySelection(side, baseToken, quoteToken);
     setSlope(side === 'Buy' ? Math.abs(slope) : -Math.abs(slope));
   };
 
   // Picking the other selector's token swaps to an alternative, so the pair never collides.
-  const handleBaseChange = (newSymbol: string) => {
-    setBaseToken(newSymbol);
-    if (newSymbol === quoteToken) {
-      const alternative = availableTokens.find((t) => t.symbol !== newSymbol);
-      if (alternative) setQuoteToken(alternative.symbol);
-    }
-    if (orderType === 'Sell') setAmount('');
+  const alternativeTo = (symbol: string) => availableTokens.find((t) => t.symbol !== symbol)?.symbol;
+
+  const handleBaseChange = (base: string) => {
+    applySelection(orderType, base, base === quoteToken ? alternativeTo(base) ?? quoteToken : quoteToken);
   };
 
-  const handleQuoteChange = (newSymbol: string) => {
-    setQuoteToken(newSymbol);
-    if (newSymbol === baseToken) {
-      const alternative = availableTokens.find((t) => t.symbol !== newSymbol);
-      if (alternative) setBaseToken(alternative.symbol);
-    }
-    if (orderType === 'Buy') setAmount('');
+  const handleQuoteChange = (quote: string) => {
+    applySelection(orderType, quote === baseToken ? alternativeTo(quote) ?? baseToken : baseToken, quote);
   };
 
   // Fetch live ERC-20 balance of tokenIn for connected wallet
