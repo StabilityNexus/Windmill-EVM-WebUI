@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import WalletModal from '@/components/wallet/WalletModal';
-import { Loader2, AlertCircle } from 'lucide-react';
+import { Loader2, AlertCircle, ArrowUp, ArrowDown } from 'lucide-react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 
@@ -42,6 +42,13 @@ export default function TermsOfUsePage() {
   const [htmlContent, setHtmlContent] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<boolean>(false);
+  const [canScrollUp, setCanScrollUp] = useState<boolean>(false);
+  const [canScrollDown, setCanScrollDown] = useState<boolean>(false);
+  const rafRef = useRef<number | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdStartRef = useRef<number>(0);
+  const isHoldingRef = useRef<boolean>(false);
+  const didHoldScrollRef = useRef<boolean>(false);
 
   const fetchTerms = useCallback(() => {
     setLoading(true);
@@ -67,8 +74,79 @@ export default function TermsOfUsePage() {
     requestAnimationFrame(() => { fetchTerms(); });
   }, [fetchTerms]);
 
+  useEffect(() => {
+    if (loading || error) {
+      return;
+    }
+
+    const updateScrollState = () => {
+      const { scrollY, innerHeight } = window;
+      const scrollHeight = document.documentElement.scrollHeight;
+      setCanScrollUp(scrollY > 120);
+      setCanScrollDown(scrollY + innerHeight < scrollHeight - 120);
+    };
+
+    const frameId = requestAnimationFrame(updateScrollState);
+    window.addEventListener('scroll', updateScrollState, { passive: true });
+    window.addEventListener('resize', updateScrollState);
+    return () => {
+      cancelAnimationFrame(frameId);
+      window.removeEventListener('scroll', updateScrollState);
+      window.removeEventListener('resize', updateScrollState);
+    };
+  }, [loading, error, htmlContent]);
+
+  const stopHoldScroll = () => {
+    isHoldingRef.current = false;
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  };
+
+  const startHoldScroll = (direction: 'up' | 'down') => {
+    stopHoldScroll();
+    didHoldScrollRef.current = false;
+    holdStartRef.current = performance.now();
+    isHoldingRef.current = true;
+
+    const step = (now: number) => {
+      if (!isHoldingRef.current) return;
+      const elapsedSec = (now - holdStartRef.current) / 1000;
+      const speed = Math.min(14 + elapsedSec * 45, 65);
+      window.scrollBy({ top: direction === 'down' ? speed : -speed });
+      rafRef.current = requestAnimationFrame(step);
+    };
+
+    holdTimerRef.current = window.setTimeout(() => {
+      if (isHoldingRef.current) {
+        didHoldScrollRef.current = true;
+        rafRef.current = requestAnimationFrame(step);
+      }
+    }, 180);
+  };
+
+  const handleScrollClick = (direction: 'up' | 'down') => {
+    stopHoldScroll();
+    if (didHoldScrollRef.current) {
+      didHoldScrollRef.current = false;
+      return;
+    }
+    window.scrollTo({
+      top: direction === 'up' ? 0 : document.documentElement.scrollHeight,
+      behavior: 'smooth',
+    });
+  };
+
+  const scrollBtnClass =
+    'flex h-9 w-9 items-center justify-center rounded-full border border-neutral-300/80 bg-white/90 text-neutral-700 shadow-sm backdrop-blur-sm transition-all hover:bg-neutral-100 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-neutral-700/80 dark:bg-neutral-900/90 dark:text-neutral-200 dark:hover:bg-neutral-800 touch-manipulation select-none cursor-pointer';
+
   return (
-    <main className="w-full min-w-0 min-h-screen bg-background text-foreground pt-28 pb-16 sm:pb-20 px-4 sm:px-6 lg:px-12 transition-colors duration-300">
+    <main className="w-full min-w-0 min-h-screen bg-background text-foreground pt-28 pb-16 sm:pb-20 px-4 sm:px-6 lg:px-12 transition-colors duration-300 overscroll-y-auto">
       <WalletModal />
 
       <div className="mx-auto w-full min-w-0 max-w-3xl space-y-8 sm:space-y-12">
@@ -122,6 +200,39 @@ export default function TermsOfUsePage() {
           </Link>
         </div>
       </div>
+
+      {!loading && !error && (canScrollUp || canScrollDown) && (
+        <div className="fixed bottom-4 right-4 z-40 flex flex-col gap-2 sm:bottom-6 sm:right-6">
+          {canScrollUp && (
+            <button
+              type="button"
+              aria-label="Scroll to top"
+              onClick={() => handleScrollClick('up')}
+              onPointerDown={() => startHoldScroll('up')}
+              onPointerUp={stopHoldScroll}
+              onPointerLeave={stopHoldScroll}
+              onPointerCancel={stopHoldScroll}
+              className={scrollBtnClass}
+            >
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+          {canScrollDown && (
+            <button
+              type="button"
+              aria-label="Scroll to bottom"
+              onClick={() => handleScrollClick('down')}
+              onPointerDown={() => startHoldScroll('down')}
+              onPointerUp={stopHoldScroll}
+              onPointerLeave={stopHoldScroll}
+              onPointerCancel={stopHoldScroll}
+              className={scrollBtnClass}
+            >
+              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
     </main>
   );
 }
