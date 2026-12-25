@@ -88,18 +88,31 @@ describe('dashboard order direction', () => {
     const amount = screen.getByLabelText(/^Amount/) as HTMLInputElement;
     fireEvent.change(amount, { target: { value: '1' } });
     // A buy pays USDC; picking USDC as the token moves the quote, and the paid token, to WETH.
-    fireEvent.change(screen.getByLabelText('Token'), { target: { value: 'USDC' } });
+    fireEvent.click(screen.getByRole('combobox', { name: /^Token/ }));
+    fireEvent.click(screen.getByRole('option', { name: /USDC/ }));
 
     expect(screen.getByLabelText('Amount (WETH)')).toBe(amount);
     expect(amount.value).toBe('');
   });
 
-  it('corrects a negative slope when Buy is selected again', async () => {
+  it('keeps the slope the user typed when switching sides', async () => {
     await renderDashboard();
     const slope = screen.getByLabelText(/^Slope/) as HTMLInputElement;
     fireEvent.change(slope, { target: { value: '-0.5' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Sell Order/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Buy Order/ }));
 
-    expect(slope.value).toBe('0.5');
+    expect(slope.value).toBe('-0.5');
+  });
+
+  it('selects a token from the dropdown with the keyboard', async () => {
+    await renderDashboard();
+    const token = screen.getByRole('combobox', { name: /^Token/ });
+    fireEvent.keyDown(token, { key: 'ArrowDown' });
+    fireEvent.keyDown(token, { key: 'ArrowDown' });
+    fireEvent.keyDown(token, { key: 'Enter' });
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(token.textContent).toContain('USDC');
   });
 });
