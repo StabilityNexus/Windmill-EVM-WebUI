@@ -4,7 +4,7 @@ import { Interface } from 'ethers';
 import { describe, expect, it, vi } from 'vitest';
 import DashboardPage from '@/app/dashboard/page';
 import { WALLET_SESSION_KEY, WalletProvider } from '@/context/WalletContext';
-import { ERC20_ABI, WINDMILL_EXCHANGE_ABI, getTokenAddress } from '@/lib/contractConfig';
+import { ERC20_ABI, SUPPORTED_CHAINS, WINDMILL_EXCHANGE_ABI, getTokenAddress } from '@/lib/contractConfig';
 import { METAMASK, MockProvider, announceWallet } from './helpers/mockWallet';
 
 // The dashboard reads event logs over public RPC; keep the test offline.
@@ -25,6 +25,9 @@ const PLENTY = '0x' + (BigInt(10) ** BigInt(30)).toString(16).padStart(64, '0');
 const ZERO = '0x' + '0'.repeat(64);
 
 async function renderDashboard() {
+  // WETH and USDC differ in decimals, so orders need a deployment with the new price encoding.
+  const deployment = `11155111:${SUPPORTED_CHAINS[11155111].contractAddress.toLowerCase()}`;
+  vi.stubEnv('NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS', JSON.stringify({ [deployment]: 1 }));
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
   const wallet = announceWallet(new MockProvider({ authorized: true }), METAMASK);
   // Balances and allowances are ample; every exchange view reads as zero.
@@ -77,7 +80,7 @@ describe('dashboard order direction', () => {
 
     expect(amount.value).toBe('');
     expect(screen.getByLabelText('Amount (WETH)')).toBe(amount);
-    expect(screen.getByLabelText('Starting Price (USDC per WETH)')).toBeTruthy();
+    expect(screen.getByLabelText('Starting Price (USDC/WETH)')).toBeTruthy();
   });
 
   it('clears the amount when a token collision changes the paid token', async () => {
