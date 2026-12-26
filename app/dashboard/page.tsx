@@ -700,7 +700,11 @@ function DashboardPageContent({
           const slopeRay = slopeRayValue.toString();
           const minPriceRay = minPriceRayValue.toString();
           const maxPriceRay = maxPriceRayValue.toString();
-          const expiryTs = expiry ? Math.floor(new Date(expiry).getTime() / 1000).toString() : '0';
+          const expirySeconds = expiry ? Math.floor(new Date(expiry).getTime() / 1000) : 0;
+          if (expiry && (!Number.isFinite(expirySeconds) || expirySeconds <= Math.floor(Date.now() / 1000))) {
+            throw new Error('Expiry must be in the future');
+          }
+          const expiryTs = expirySeconds.toString();
 
           // Check token allowance
           setTxStatus('Verifying token allowance...');
@@ -758,6 +762,7 @@ function DashboardPageContent({
 
           setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
+          setExpiry('');
           setAmount('1');
           fetchOnChainData();
           setTimeout(() => setTxStatus(null), 6000);
