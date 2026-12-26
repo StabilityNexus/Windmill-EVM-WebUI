@@ -87,6 +87,15 @@ function parseUnitsExact(value: string, decimals: number): bigint | null {
 
 
 
+function parseOrderExpiry(value: string): string {
+  if (!value) return '0';
+  const seconds = Math.floor(Date.parse(value) / 1000);
+  if (!Number.isFinite(seconds) || seconds <= Date.now() / 1000) {
+    throw new Error('Expiry must be in the future');
+  }
+  return seconds.toString();
+}
+
 function setSlopeDirection(value: string, negative: boolean): string {
   const magnitude = value.trim().replace(/^[+-]/, '');
   if (!magnitude) return value;
@@ -700,11 +709,7 @@ function DashboardPageContent({
           const slopeRay = slopeRayValue.toString();
           const minPriceRay = minPriceRayValue.toString();
           const maxPriceRay = maxPriceRayValue.toString();
-          const expirySeconds = expiry ? Math.floor(new Date(expiry).getTime() / 1000) : 0;
-          if (expiry && (!Number.isFinite(expirySeconds) || expirySeconds <= Math.floor(Date.now() / 1000))) {
-            throw new Error('Expiry must be in the future');
-          }
-          const expiryTs = expirySeconds.toString();
+          const expiryTs = parseOrderExpiry(expiry);
 
           // Check token allowance
           setTxStatus('Verifying token allowance...');
@@ -762,7 +767,7 @@ function DashboardPageContent({
 
           setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
-          setExpiry('');
+          setExpiry((current) => current === expiry ? '' : current);
           setAmount('1');
           fetchOnChainData();
           setTimeout(() => setTxStatus(null), 6000);
