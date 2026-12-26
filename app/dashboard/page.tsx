@@ -183,6 +183,8 @@ function DashboardPageContent({
   // ── Auto-Match Engine State ────────────────────────────────────────
   // Auto-match is permanently and strictly active
   const [matchingPairKeys, setMatchingPairKeys] = useState<Set<string>>(new Set());
+  const [retryableMatchKeys, setRetryableMatchKeys] = useState<Set<string>>(new Set());
+  const [unconfirmedMatches, setUnconfirmedMatches] = useState<Record<string, string>>({});
   const inFlightMatchesRef = useRef<Set<string>>(new Set());
   const ordersRef = useRef<Order[]>(orders);
   const deploymentIdRef = useRef<string | null>(deploymentId);
@@ -863,6 +865,7 @@ function DashboardPageContent({
 
       try {
         let matchedSuccess = false;
+        let retryable = false;
 
         // 1. Attempt autonomous keeper backend settlement when a server is available.
         if (keeperApiAvailable === true) {
@@ -896,6 +899,7 @@ function DashboardPageContent({
             const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline], undefined, session);
 
             if (error || !txHash) {
+              retryable = !txHash;
               setTxStatus(`Match transaction error: ${error ?? 'No transaction hash returned'}`);
             } else {
               setTxStatus(`Match submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
@@ -904,6 +908,10 @@ function DashboardPageContent({
                 matchedSuccess = true;
                 setTxStatus(`Orders matched on-chain! Tx: ${txHash.slice(0, 10)}... (0.1% keeper fee earned)`);
               } else {
+                retryable = confirmation.status === 'reverted';
+                if (!retryable) {
+                  setUnconfirmedMatches((prev) => ({ ...prev, [pairKey]: txHash }));
+                }
                 setTxStatus(`Match not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
               }
               await fetchOnChainData();
@@ -911,6 +919,9 @@ function DashboardPageContent({
           } catch (walletErr) {
             setTxStatus(`Match execution failed: ${(walletErr as Error).message}`);
           }
+        }
+        if (retryable) {
+          setRetryableMatchKeys((prev) => new Set(prev).add(pairKey));
         }
       } finally {
         setIsSubmitting(false);
@@ -939,6 +950,18 @@ function DashboardPageContent({
       }
     }
   }, [matchablePairs, isPaused, isSubmitting, handleExecuteMatch, deploymentId]);
+
+  const retryMatch = (buyOrderId: number, sellOrderId: number) => {
+    const pairKey = `${buyOrderId}-${sellOrderId}`;
+    if (isSubmitting || isPaused || !retryableMatchKeys.has(pairKey)) return;
+    inFlightMatchesRef.current.delete(pairKey);
+    setRetryableMatchKeys((prev) => {
+      const next = new Set(prev);
+      next.delete(pairKey);
+      return next;
+    });
+    void handleExecuteMatch(buyOrderId, sellOrderId);
+  };
 
   // ── Price Curve SVG Mini-renderer ─────────────────────────────────
   const renderPriceCurve = (order: Order) => {
@@ -1349,6 +1372,8 @@ function DashboardPageContent({
                   {matchablePairs.slice(0, 5).map(({ buy, sell }) => {
                     const pairKey = `${buy.id}-${sell.id}`;
                     const isMatchingThis = matchingPairKeys.has(pairKey);
+                    const canRetry = retryableMatchKeys.has(pairKey);
+                    const unconfirmedTx = unconfirmedMatches[pairKey];
 
                     return (
                       <div
@@ -1362,7 +1387,7 @@ function DashboardPageContent({
                           <div className="text-[10px] text-neutral-500 mt-0.5 flex items-center gap-1.5">
                             <span>Cross condition satisfied: Buy Price &ge; Sell Price</span>
                             <span className="inline-flex items-center text-emerald-600 dark:text-emerald-400 font-semibold">
-                              • Auto-executing match strictly on-chain
+                              {canRetry ? '• Match attempt failed' : unconfirmedTx ? '• Transaction outcome unknown' : '• Auto-executing match strictly on-chain'}
                             </span>
                           </div>
                         </div>
@@ -1372,6 +1397,24 @@ function DashboardPageContent({
                             <span className="px-4 py-2 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5">
                               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                               Executing Match On-Chain...
+                            </span>
+                          ) : canRetry ? (
+                            <button
+                              type="button"
+                              aria-label={`Retry match for Buy #${buy.id} and Sell #${sell.id}`}
+                              disabled={isSubmitting || isPaused}
+                              onClick={() => retryMatch(buy.id, sell.id)}
+                              className="px-4 py-2 rounded-full bg-emerald-600 text-white font-bold text-xs disabled:opacity-50 cursor-pointer"
+                            >
+                              Retry Match
+                            </button>
+                          ) : unconfirmedTx ? (
+                            <span className="px-4 py-2 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold text-xs">
+                              Check transaction status before retrying: {chainId ? (
+                                <a href={getExplorerTxUrl(chainId, unconfirmedTx)} target="_blank" rel="noopener noreferrer" className="underline">
+                                  {unconfirmedTx.slice(0, 10)}…
+                                </a>
+                              ) : unconfirmedTx}
                             </span>
                           ) : (
                             <span className="px-4 py-2 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5">
