@@ -104,6 +104,10 @@ export const STATS: Stat[] = [
   },
 ];
 
+export const ORDER_MESSAGES = {
+  invalidExpiry: 'Expiry must be in the future',
+} as const;
+
 // ─── Wallet Messages ────────────────────────────────────────────
 
 export const WALLET_MESSAGES = {
