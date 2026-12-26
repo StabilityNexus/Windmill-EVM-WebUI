@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
 import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
+import { ORDER_MESSAGES } from '@/utils/constants';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
 import {
   currentPriceRay,
@@ -91,7 +92,7 @@ function parseOrderExpiry(value: string): string {
   if (!value) return '0';
   const seconds = Math.floor(Date.parse(value) / 1000);
   if (!Number.isFinite(seconds) || seconds <= Date.now() / 1000) {
-    throw new Error('Expiry must be in the future');
+    throw new Error(ORDER_MESSAGES.invalidExpiry);
   }
   return seconds.toString();
 }
@@ -709,7 +710,6 @@ function DashboardPageContent({
           const slopeRay = slopeRayValue.toString();
           const minPriceRay = minPriceRayValue.toString();
           const maxPriceRay = maxPriceRayValue.toString();
-          const expiryTs = parseOrderExpiry(expiry);
 
           // Check token allowance
           setTxStatus('Verifying token allowance...');
@@ -720,6 +720,7 @@ function DashboardPageContent({
               : BigInt(0);
 
           if (currentAllowance < amountRaw) {
+            parseOrderExpiry(expiry);
             setTxStatus('Requesting ERC-20 approval...');
             const maxApproval = '0x' + 'f'.repeat(64);
             const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval, session);
@@ -738,6 +739,7 @@ function DashboardPageContent({
             setTxStatus('Approval confirmed. Submitting order...');
           }
 
+          const expiryTs = parseOrderExpiry(expiry);
           setTxStatus('Submitting order to Windmill Exchange contract...');
           const { txHash, error } = await writeContract('createOrder', [
             tokenInAddr,
