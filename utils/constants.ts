@@ -19,7 +19,7 @@ export const FEATURES: Feature[] = [
   {
     title: 'Dynamic Price Curves',
     description:
-      'Order prices adjust over time using configurable slopes. Buy orders decrease while sell orders increase, creating natural market convergence.',
+      'Order prices adjust over time using configurable slopes. Buy and sell prices can converge when their slopes bring them closer together.',
     icon: 'curve',
   },
   {
