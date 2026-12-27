@@ -144,6 +144,12 @@ export const SUPPORTED_CHAINS: Record<number, ChainConfig> = {
 
 export const DEFAULT_CHAIN_ID = Number(process.env.NEXT_PUBLIC_DEFAULT_CHAIN_ID || 11155111);
 
+const OUTDATED_DEPLOYMENTS = new Set(['11155111:0x96dce657ba9bd3db2533bbee0b2e2dbf334232d2']);
+
+export function isOutdatedDeployment(chainId: number, address: string): boolean {
+  return OUTDATED_DEPLOYMENTS.has(`${chainId}:${address.toLowerCase()}`);
+}
+
 export function getChainConfig(chainId: number): ChainConfig | undefined {
   return SUPPORTED_CHAINS[chainId];
 }
