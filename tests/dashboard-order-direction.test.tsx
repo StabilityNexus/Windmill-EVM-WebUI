@@ -45,7 +45,12 @@ async function renderDashboard() {
   return wallet;
 }
 
+// USDC/WETH prices are RAY values adjusted for 6 and 18 decimals: 10^(27 + 6 - 18).
+const usdcPerWeth = (value: number) => BigInt(value * 10) * BigInt(10) ** BigInt(14);
+
 async function deploy(wallet: MockProvider, amount: string) {
+  fireEvent.change(screen.getByLabelText(/^Min Price/), { target: { value: '2500' } });
+  fireEvent.change(screen.getByLabelText(/^Max Price/), { target: { value: '3500' } });
   fireEvent.change(screen.getByLabelText(/^Amount/), { target: { value: amount } });
   fireEvent.click(screen.getByRole('button', { name: 'Deploy Order' }));
   await waitFor(() => expect(wallet.callsTo('eth_sendTransaction')).toHaveLength(1));
@@ -60,6 +65,9 @@ describe('dashboard order direction', () => {
     expect([order.tokenIn, order.tokenOut]).toEqual([USDC, WETH]);
     expect(order.amountIn).toBe(BigInt(3000) * BigInt(10) ** BigInt(6));
     expect(order.isBuy).toBe(true);
+    expect([order.startPrice, order.slope, order.minPrice, order.maxPrice]).toEqual(
+      [3000, 0.2, 2500, 3500].map(usdcPerWeth)
+    );
   });
 
   it('a sell pays WETH to receive USDC, mirroring the buy', async () => {
@@ -70,6 +78,9 @@ describe('dashboard order direction', () => {
     expect([order.tokenIn, order.tokenOut]).toEqual([WETH, USDC]);
     expect(order.amountIn).toBe(BigInt(10) ** BigInt(18));
     expect(order.isBuy).toBe(false);
+    expect([order.startPrice, order.slope, order.minPrice, order.maxPrice]).toEqual(
+      [3000, 0.2, 2500, 3500].map(usdcPerWeth)
+    );
   });
 
   it('clears the amount on a side change because its token changes', async () => {

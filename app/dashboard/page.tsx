@@ -754,7 +754,8 @@ function DashboardPageContent({
 
           setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
-          setAmount('');
+          // Keep a new amount typed while this order was confirming.
+          setAmount((current) => (current === amount ? '' : current));
           fetchOnChainData();
           setTimeout(() => setTxStatus(null), 6000);
           fetchTokenInBalanceRef.current();
