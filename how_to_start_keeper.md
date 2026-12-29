@@ -121,7 +121,7 @@ You should see:
   - Windows PowerShell: `$env:KEEPER_DIR="C:\path\to\Windmill-EVM-Keeper"; npm run keeper:server`
   - Windows Command Prompt:
     ```bat
-    set KEEPER_DIR=C:\path\to\Windmill-EVM-Keeper
+    set "KEEPER_DIR=C:\path\to\Windmill-EVM-Keeper"
     npm run keeper:server
     ```
 - **Custom port (if `4310` is busy):**
@@ -129,7 +129,7 @@ You should see:
   - Windows PowerShell: `$env:KEEPER_SERVER_PORT="4311"; npm run keeper:server`
   - Windows Command Prompt:
     ```bat
-    set KEEPER_SERVER_PORT=4311
+    set "KEEPER_SERVER_PORT=4311"
     npm run keeper:server
     ```
   - Also set `NEXT_PUBLIC_KEEPER_API_URL=http://127.0.0.1:4311/api/keeper` in `Windmill-EVM-WebUI/.env.local` and restart the WebUI.
@@ -175,7 +175,7 @@ npm run start           # continuous daemon
 | Running `npm run keeper:server` inside `Windmill-EVM-Keeper` | `Missing script: "keeper:server"` | Run it inside **`Windmill-EVM-WebUI`**, not `Windmill-EVM-Keeper`. |
 | Running only `npm run dev` without the bridge | **Server Required** badge, controls stay muted | `npm run dev` only serves the UI (port `3000`). Run `npm run keeper:server` in a second terminal for port `4310`. |
 | Closing the bridge terminal | Controls fail or disconnect | Keep the `npm run keeper:server` terminal open while controlling the keeper. |
-| Forgetting `cd` before a folder path on Windows | `... is not recognized as the name of a cmdlet` | Use `cd "C:\path\to\Windmill-EVM-WebUI"`. |
+| Forgetting `cd` before a folder path on Windows | `... is not recognized as the name of a cmdlet` (PowerShell) or `... is not recognized as an internal or external command` (Command Prompt) | Use `cd "C:\path\to\Windmill-EVM-WebUI"`. |
 | Using `cp` or `Copy-Item` in Command Prompt | `'cp' is not recognized as an internal or external command` | Use `copy .env.example .env`. |
 | Missing `Windmill-EVM-Keeper/.env` (or wrong RPC) | Keeper exits immediately with `ECONNREFUSED 127.0.0.1:8545` | Create `.env` inside `Windmill-EVM-Keeper` (Step 3) and set a valid `RPC_URL` like `https://sepolia.base.org`. |
 | Putting `.env` inside `Windmill-EVM-WebUI` instead of `Windmill-EVM-Keeper` | Keeper still uses default `noop` + `127.0.0.1:8545` | Keeper config belongs in **`Windmill-EVM-Keeper/.env`**, not in WebUI. |
@@ -184,5 +184,5 @@ npm run start           # continuous daemon
 | Forgetting to run `npm ci` in `Windmill-EVM-Keeper` | `ERR_MODULE_NOT_FOUND` (e.g. `dotenv` or `ethers`) | Run `npm ci` inside `Windmill-EVM-Keeper`. |
 | Cloning `Windmill-EVM-Keeper` somewhere else | `Windmill-EVM-Keeper repo not found next to WebUI` | Move it next to `Windmill-EVM-WebUI`, or set `KEEPER_DIR` before running `npm run keeper:server`. |
 | Blocking the browser's Local Network Access prompt on an HTTPS preview/live site | **Check Connection** stays disconnected | Click **Allow** on the prompt (or site permissions → Local network access → Allow), or test on `http://localhost:3000/keepers`. |
-| Port `4310` already in use | `EADDRINUSE: address already in use 127.0.0.1:4310` | Stop the old bridge (`Ctrl+C`), or start on another port using `KEEPER_SERVER_PORT=4311`. |
+| Port `4310` already in use | `EADDRINUSE: address already in use 127.0.0.1:4310` | Stop the old bridge (`Ctrl+C`), or set `KEEPER_SERVER_PORT` to another port (see [Optional environment overrides](#optional-environment-overrides)). |
 | Node.js version older than 20 | Syntax or module errors when starting | Upgrade Node.js to **20+** and re-run `npm ci`. |
