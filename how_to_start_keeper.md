@@ -8,7 +8,7 @@ This guide walks a new user from zero to running the local **Windmill-EVM-Keeper
 
 - **Node.js 20+** and **npm** installed (check with `node -v` and `npm -v`)
 - **Git** installed (check with `git --version`)
-- A terminal (PowerShell on Windows, or Terminal on macOS/Linux)
+- A terminal (Command Prompt or PowerShell on Windows, or Terminal on macOS/Linux)
 - *(Only for live on-chain matching)* A wallet **private key** funded with gas and the deployed `WindmillExchange` contract address
 
 ---
@@ -46,7 +46,7 @@ cd ../Windmill-EVM-WebUI
 npm ci
 ```
 
-> **Windows PowerShell note:** Always put `cd` before a folder path (for example `cd "C:\path\to\Windmill-EVM-WebUI"`). Typing the path alone without `cd` causes `is not recognized as the name of a cmdlet`.
+> **Windows note:** Always put `cd` before a folder path; in Command Prompt, use `cd /d` to switch drives as well.
 
 ---
 
@@ -59,10 +59,10 @@ Inside **`Windmill-EVM-Keeper`**, copy `.env.example` to `.env`:
   cd ../Windmill-EVM-Keeper
   cp .env.example .env
   ```
-- **Windows (PowerShell):**
-  ```powershell
+- **Windows (Command Prompt or PowerShell):**
+  ```bat
   cd ..\Windmill-EVM-Keeper
-  Copy-Item .env.example .env
+  copy .env.example .env
   ```
 
 Open `Windmill-EVM-Keeper/.env` and choose **one** mode:
@@ -119,9 +119,19 @@ You should see:
 - **Custom keeper folder:**
   - macOS / Linux: `KEEPER_DIR=/path/to/Windmill-EVM-Keeper npm run keeper:server`
   - Windows PowerShell: `$env:KEEPER_DIR="C:\path\to\Windmill-EVM-Keeper"; npm run keeper:server`
+  - Windows Command Prompt:
+    ```bat
+    set KEEPER_DIR=C:\path\to\Windmill-EVM-Keeper
+    npm run keeper:server
+    ```
 - **Custom port (if `4310` is busy):**
   - macOS / Linux: `KEEPER_SERVER_PORT=4311 npm run keeper:server`
   - Windows PowerShell: `$env:KEEPER_SERVER_PORT="4311"; npm run keeper:server`
+  - Windows Command Prompt:
+    ```bat
+    set KEEPER_SERVER_PORT=4311
+    npm run keeper:server
+    ```
   - Also set `NEXT_PUBLIC_KEEPER_API_URL=http://127.0.0.1:4311/api/keeper` in `Windmill-EVM-WebUI/.env.local` and restart the WebUI.
 
 ---
@@ -166,6 +176,7 @@ npm run start           # continuous daemon
 | Running only `npm run dev` without the bridge | **Server Required** badge, controls stay muted | `npm run dev` only serves the UI (port `3000`). Run `npm run keeper:server` in a second terminal for port `4310`. |
 | Closing the bridge terminal | Controls fail or disconnect | Keep the `npm run keeper:server` terminal open while controlling the keeper. |
 | Forgetting `cd` before a folder path on Windows | `... is not recognized as the name of a cmdlet` | Use `cd "C:\path\to\Windmill-EVM-WebUI"`. |
+| Using `cp` or `Copy-Item` in Command Prompt | `'cp' is not recognized as an internal or external command` | Use `copy .env.example .env`. |
 | Missing `Windmill-EVM-Keeper/.env` (or wrong RPC) | Keeper exits immediately with `ECONNREFUSED 127.0.0.1:8545` | Create `.env` inside `Windmill-EVM-Keeper` (Step 3) and set a valid `RPC_URL` like `https://sepolia.base.org`. |
 | Putting `.env` inside `Windmill-EVM-WebUI` instead of `Windmill-EVM-Keeper` | Keeper still uses default `noop` + `127.0.0.1:8545` | Keeper config belongs in **`Windmill-EVM-Keeper/.env`**, not in WebUI. |
 | Using `KEEPER_STRATEGY=windmill` without `PRIVATE_KEY` or `CONTRACT_ADDRESS` | `[keeper] fatal -> Strategy "windmill" requires ...` | Either fill both values in `.env`, or switch to `KEEPER_STRATEGY=noop` for safe testing. |

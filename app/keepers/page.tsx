@@ -583,7 +583,9 @@ export default function KeepersPage() {
                       platforms={{
                         macos: `git clone https://github.com/StabilityNexus/Windmill-EVM-Keeper.git && cd Windmill-EVM-Keeper && npm ci`,
                         linux: `git clone https://github.com/StabilityNexus/Windmill-EVM-Keeper.git && cd Windmill-EVM-Keeper && npm ci`,
-                        windows: `git clone https://github.com/StabilityNexus/Windmill-EVM-Keeper.git; cd Windmill-EVM-Keeper; npm ci`,
+                        windows: `git clone https://github.com/StabilityNexus/Windmill-EVM-Keeper.git
+cd Windmill-EVM-Keeper
+npm ci`,
                       }}
                     />
                   </div>
@@ -601,7 +603,7 @@ export default function KeepersPage() {
                       platforms={{
                         macos: `cp .env.example .env`,
                         linux: `cp .env.example .env`,
-                        windows: `Copy-Item .env.example .env`,
+                        windows: `copy .env.example .env`,
                       }}
                     />
                     <CodeBlock
