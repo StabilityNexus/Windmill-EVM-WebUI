@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import WalletModal from '@/components/wallet/WalletModal';
 import { Loader2, AlertCircle } from 'lucide-react';
@@ -43,6 +43,7 @@ export default function TermsOfUsePage() {
   const [htmlContent, setHtmlContent] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<boolean>(false);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   const fetchTerms = useCallback(() => {
     setLoading(true);
@@ -74,7 +75,7 @@ export default function TermsOfUsePage() {
     <main id="terms-document" className="w-full min-w-0 min-h-screen bg-background text-foreground pt-28 pb-16 sm:pb-20 px-4 sm:px-6 lg:px-12 transition-colors duration-300 overscroll-y-auto">
       <WalletModal />
 
-      <div id="terms-reader" className="relative mx-auto w-full min-w-0 max-w-3xl space-y-6 sm:space-y-8 motion-safe:max-lg:[touch-action:pan-x_pinch-zoom]">
+      <div id="terms-reader" className="relative mx-auto w-full min-w-0 max-w-3xl space-y-6 sm:space-y-8">
         {/* Header */}
         <div className="space-y-3 border-b border-neutral-200 dark:border-neutral-800 pb-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-50 dark:bg-cyan-950/80 border border-cyan-200 dark:border-cyan-700/50 text-cyan-700 dark:text-cyan-400 text-xs font-semibold uppercase tracking-wider">
@@ -109,13 +110,20 @@ export default function TermsOfUsePage() {
             </div>
           ) : (
             <div
-              className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white [&_h2]:mt-10 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-neutral-200 dark:[&_h2]:border-neutral-800 [&_h2]:pb-2 [&_h2]:text-xl sm:[&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:leading-snug [&_h2]:text-black dark:[&_h2]:text-white [&_h3]:mt-6 [&_h3]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-neutral-900 dark:[&_h3]:text-neutral-100 [&_p]:my-4 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-2 [&_hr]:my-8 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_strong]:font-semibold [&_strong]:text-neutral-900 dark:[&_strong]:text-neutral-100 [&_a]:text-cyan-700 dark:[&_a]:text-cyan-400 [&_a]:underline [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_img]:max-w-full"
-              dangerouslySetInnerHTML={{ __html: htmlContent }}
-            />
+              id="terms-scroll-area"
+              ref={scrollAreaRef}
+              tabIndex={0}
+              aria-label="Terms of Use document"
+              className="min-w-0 max-w-full lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto lg:overscroll-y-contain lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
+            >
+              <div
+                className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:text-black dark:[&_h1]:text-white [&_h2]:mt-10 [&_h2]:mb-3 [&_h2]:border-b [&_h2]:border-neutral-200 dark:[&_h2]:border-neutral-800 [&_h2]:pb-2 [&_h2]:text-xl sm:[&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:leading-snug [&_h2]:text-black dark:[&_h2]:text-white [&_h3]:mt-6 [&_h3]:mb-2 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-neutral-900 dark:[&_h3]:text-neutral-100 [&_p]:my-4 [&_ul]:my-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-4 [&_ol]:list-decimal [&_ol]:pl-6 [&_li]:my-2 [&_hr]:my-8 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_strong]:font-semibold [&_strong]:text-neutral-900 dark:[&_strong]:text-neutral-100 [&_a]:text-cyan-700 dark:[&_a]:text-cyan-400 [&_a]:underline [&_pre]:whitespace-pre-wrap [&_pre]:break-words [&_img]:max-w-full"
+                dangerouslySetInnerHTML={{ __html: htmlContent }}
+              />
+            </div>
           )}
+          {!loading && !error && <TermsScrollControls scrollAreaRef={scrollAreaRef} />}
         </section>
-
-        {!loading && !error && <TermsScrollControls />}
 
         {/* Footer Navigation */}
         <div className="pt-8 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap gap-4 justify-between items-center text-sm">

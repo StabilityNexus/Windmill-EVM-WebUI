@@ -1,108 +1,111 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
 const buttonClass =
   'flex h-9 w-9 items-center justify-center rounded-full border border-neutral-300 bg-background text-neutral-700 shadow-sm transition-colors hover:bg-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800';
 
-function scrollLimit() {
-  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+type TermsScrollControlsProps = {
+  scrollAreaRef: RefObject<HTMLDivElement | null>;
+};
+
+// Use separate thresholds for showing and hiding controls near either end.
+function showScrollButton(distance: number, wasVisible: boolean) {
+  return distance > (wasVisible ? 2 : 24);
 }
 
-function jumpTo(top: number, smooth = true) {
+function getScrollArea(ref: RefObject<HTMLDivElement | null>) {
+  return window.matchMedia(DESKTOP_QUERY).matches ? ref.current : null;
+}
+
+// Leave room for the fixed navbar when aligning the start of the document.
+const READER_TOP_OFFSET = 112;
+
+function getMetrics(ref: RefObject<HTMLDivElement | null>) {
+  const area = getScrollArea(ref);
+  if (area) {
+    const height = area.clientHeight;
+    const total = area.scrollHeight;
+    return { height, total, top: area.scrollTop, limit: Math.max(0, total - height), start: 0 };
+  }
+
+  const rect = ref.current?.getBoundingClientRect();
+  const start = Math.max(0, (rect?.top ?? 0) + window.scrollY - READER_TOP_OFFSET);
+  const end = Math.max(start, (rect?.bottom ?? 0) + window.scrollY - window.innerHeight);
+  const limit = end - start;
+  const height = Math.max(1, window.innerHeight - READER_TOP_OFFSET);
+  return { height, total: height + limit, top: window.scrollY - start, limit, start };
+}
+
+function jumpTo(ref: RefObject<HTMLDivElement | null>, top: number, smooth = true) {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  window.scrollTo({ top, behavior: smooth && !reducedMotion ? 'smooth' : 'instant' });
+  const options: ScrollToOptions = { top, behavior: smooth && !reducedMotion ? 'smooth' : 'instant' };
+  const area = getScrollArea(ref);
+  if (area) area.scrollTo(options);
+  else window.scrollTo({ ...options, top: getMetrics(ref).start + top });
 }
 
-export default function TermsScrollControls() {
+export default function TermsScrollControls({ scrollAreaRef }: TermsScrollControlsProps) {
   const [position, setPosition] = useState({ progress: 0, thumb: 100, up: false, down: false });
   const trackRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
   const dragOffset = useRef<number | null>(null);
 
   useEffect(() => {
+    const desktop = window.matchMedia(DESKTOP_QUERY);
+    const area = scrollAreaRef.current;
     let frame = 0;
     const update = () => {
       frame = 0;
-      const limit = scrollLimit();
-      const top = Math.max(0, Math.min(window.scrollY, limit));
-      setPosition({
-        progress: limit ? top / limit : 0,
-        thumb: Math.min(100, Math.max(8, window.innerHeight / document.documentElement.scrollHeight * 100)),
-        up: top > 2,
-        down: top < limit - 2,
-      });
+      const { height, total, top, limit } = getMetrics(scrollAreaRef);
+      const clampedTop = Math.max(0, Math.min(top, limit));
+      setPosition((previous) => ({
+        progress: limit ? clampedTop / limit : 0,
+        thumb: total ? Math.min(100, Math.max(8, height / total * 100)) : 100,
+        up: showScrollButton(clampedTop, previous.up),
+        down: showScrollButton(limit - clampedTop, previous.down),
+      }));
     };
     const schedule = () => {
       if (!frame) frame = window.requestAnimationFrame(update);
     };
     const observer = new ResizeObserver(schedule);
     observer.observe(document.body);
+    if (area) {
+      observer.observe(area);
+      if (area.firstElementChild) observer.observe(area.firstElementChild);
+    }
     schedule();
     window.addEventListener('scroll', schedule, { passive: true });
+    area?.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
+    desktop.addEventListener('change', schedule);
     return () => {
       observer.disconnect();
       window.cancelAnimationFrame(frame);
       window.removeEventListener('scroll', schedule);
+      area?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      desktop.removeEventListener('change', schedule);
     };
-  }, []);
+  }, [scrollAreaRef]);
 
   useEffect(() => {
-    const desktop = window.matchMedia(DESKTOP_QUERY);
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let start: { x: number; y: number; time: number } | null = null;
-    let scrolling = false;
-    let lastY = 0;
-    const reset = () => { start = null; scrolling = false; };
-    const onStart = (event: TouchEvent) => {
-      reset();
-      if (desktop.matches || reduced.matches || event.touches.length !== 1 ||
-          !(event.target instanceof Element) || !event.target.closest('#terms-reader') ||
-          event.target.closest('button, input, [role="dialog"]')) return;
-      const touch = event.touches[0];
-      start = { x: touch.clientX, y: touch.clientY, time: performance.now() };
-      lastY = touch.clientY;
-      // Stop an in-progress animated jump when a new gesture starts.
-      jumpTo(window.scrollY, false);
+    const rail = railRef.current;
+    if (!rail) return;
+    const onWheel = (event: WheelEvent) => {
+      const area = getScrollArea(scrollAreaRef);
+      if (!area || event.ctrlKey) return;
+      event.preventDefault();
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? area.clientHeight : 1;
+      area.scrollBy({ top: event.deltaY * unit, behavior: 'instant' });
     };
-    const onMove = (event: TouchEvent) => {
-      if (!start || event.touches.length !== 1) { reset(); return; }
-      const touch = event.touches[0];
-      const dy = start.y - touch.clientY;
-      const dx = start.x - touch.clientX;
-      if (!scrolling && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) scrolling = true;
-      if (scrolling && event.cancelable) {
-        event.preventDefault();
-        window.scrollBy({ top: lastY - touch.clientY, behavior: 'instant' });
-      }
-      lastY = touch.clientY;
-    };
-    const onEnd = () => {
-      if (start && scrolling) {
-        const delta = start.y - lastY;
-        const speed = Math.abs(delta) / Math.max(performance.now() - start.time, 1);
-        if (Math.abs(delta) > 60 && speed > 1.2) {
-          const pages = Math.min(4, Math.max(1.5, speed * 1.4));
-          jumpTo(window.scrollY + Math.sign(delta) * window.innerHeight * pages);
-        }
-      }
-      reset();
-    };
-
-    window.addEventListener('touchstart', onStart, { passive: true });
-    window.addEventListener('touchmove', onMove, { passive: false });
-    window.addEventListener('touchend', onEnd, { passive: true });
-    window.addEventListener('touchcancel', reset, { passive: true });
-    return () => {
-      window.removeEventListener('touchstart', onStart);
-      window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('touchend', onEnd);
-      window.removeEventListener('touchcancel', reset);
-    };
-  }, []);
+    rail.addEventListener('wheel', onWheel, { passive: false });
+    return () => rail.removeEventListener('wheel', onWheel);
+  }, [scrollAreaRef]);
 
   const moveTrack = (clientY: number, offset: number) => {
     const track = trackRef.current;
@@ -110,36 +113,50 @@ export default function TermsScrollControls() {
     const rect = track.getBoundingClientRect();
     const thumbHeight = rect.height * position.thumb / 100;
     const travel = rect.height - thumbHeight;
-    if (travel > 0) jumpTo(Math.max(0, Math.min(1, (clientY - rect.top - offset) / travel)) * scrollLimit(), false);
+    if (travel > 0) {
+      const progress = Math.max(0, Math.min(1, (clientY - rect.top - offset) / travel));
+      jumpTo(scrollAreaRef, progress * getMetrics(scrollAreaRef).limit, false);
+    }
   };
 
+  // Keep both slots in the layout so the track does not resize while dragging.
   const arrows = (
     <div className="flex flex-col gap-2">
-      {position.up && (
-        <button type="button" aria-label="Scroll to top" className={buttonClass} onClick={() => jumpTo(0)}>
-          <ArrowUp className="h-4 w-4" aria-hidden="true" />
-        </button>
-      )}
-      {position.down && (
-        <button type="button" aria-label="Scroll to bottom" className={buttonClass} onClick={() => jumpTo(scrollLimit())}>
-          <ArrowDown className="h-4 w-4" aria-hidden="true" />
-        </button>
-      )}
+      <button
+        type="button"
+        aria-label="Scroll to top"
+        aria-hidden={!position.up}
+        disabled={!position.up}
+        className={`${buttonClass} ${position.up ? '' : 'invisible'}`}
+        onClick={() => jumpTo(scrollAreaRef, 0)}
+      >
+        <ArrowUp className="h-4 w-4" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        aria-label="Scroll to bottom"
+        aria-hidden={!position.down}
+        disabled={!position.down}
+        className={`${buttonClass} ${position.down ? '' : 'invisible'}`}
+        onClick={() => jumpTo(scrollAreaRef, getMetrics(scrollAreaRef).limit)}
+      >
+        <ArrowDown className="h-4 w-4" aria-hidden="true" />
+      </button>
     </div>
   );
 
   return (
     <>
       <div className="fixed bottom-4 right-4 z-40 sm:bottom-6 sm:right-6 lg:hidden">{arrows}</div>
-      <div className="absolute inset-y-0 left-[calc(100%+1rem)] hidden w-9 lg:block">
-        <div className="sticky top-28 flex h-[calc(100dvh-9rem)] flex-col items-center gap-3">
+      <div ref={railRef} className="absolute inset-y-0 left-[calc(100%+1rem)] hidden w-9 lg:block">
+        <div className="flex h-full flex-col items-center gap-3">
           {position.thumb < 100 && (
             <div
               ref={trackRef}
               role="scrollbar"
               tabIndex={0}
-              aria-label="Terms page scroll"
-              aria-controls="terms-document"
+              aria-label="Terms document scroll"
+              aria-controls="terms-scroll-area"
               aria-orientation="vertical"
               aria-valuemin={0}
               aria-valuemax={100}
@@ -161,12 +178,13 @@ export default function TermsScrollControls() {
               onPointerCancel={() => { dragOffset.current = null; }}
               onLostPointerCapture={() => { dragOffset.current = null; }}
               onKeyDown={(event) => {
+                const { top, height, limit } = getMetrics(scrollAreaRef);
                 const targets: Record<string, number> = {
-                  ArrowUp: window.scrollY - 80, ArrowDown: window.scrollY + 80,
-                  PageUp: window.scrollY - window.innerHeight, PageDown: window.scrollY + window.innerHeight,
-                  Home: 0, End: scrollLimit(),
+                  ArrowUp: top - 80, ArrowDown: top + 80,
+                  PageUp: top - height, PageDown: top + height,
+                  Home: 0, End: limit,
                 };
-                if (event.key in targets) { event.preventDefault(); jumpTo(targets[event.key], false); }
+                if (event.key in targets) { event.preventDefault(); jumpTo(scrollAreaRef, targets[event.key], false); }
               }}
             >
               <div
