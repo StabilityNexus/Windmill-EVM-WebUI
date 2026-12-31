@@ -13,7 +13,33 @@ const getTodayUTCDateString = (): string => {
   return new Date().toISOString().split('T')[0];
 };
 
+const readStorage = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+const writeStorage = (key: string, value: string): void => {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage failures (blocked storage or quota exceeded).
+  }
+};
+
 export default function TermsOfUseModal() {
+  const acceptedDateRef = useRef<string | null>(null);
+  const hasAcceptedTerms = useCallback((): boolean => {
+    const today = getTodayUTCDateString();
+    return (
+      acceptedDateRef.current === today ||
+      readStorage(STORAGE_KEY) === today ||
+      readStorage(LEGACY_STORAGE_KEY) === 'true'
+    );
+  }, []);
+
   const [isOpen, setIsOpen] = useState(false);
   const [isChecked, setIsChecked] = useState(false);
   const [htmlContent, setHtmlContent] = useState<string>('');
@@ -25,10 +51,7 @@ export default function TermsOfUseModal() {
   const titleId = useId();
 
   useEffect(() => {
-    const today = getTodayUTCDateString();
-    const accepted =
-      localStorage.getItem(STORAGE_KEY) === today ||
-      localStorage.getItem(LEGACY_STORAGE_KEY) === 'true';
+    const accepted = hasAcceptedTerms();
 
     requestAnimationFrame(() => {
       if (!accepted) {
@@ -52,9 +75,7 @@ export default function TermsOfUseModal() {
     scheduleNextMidnight();
 
     const handleFocus = () => {
-      const currentToday = getTodayUTCDateString();
-      const isStillAccepted = localStorage.getItem(STORAGE_KEY) === currentToday;
-      if (!isStillAccepted) {
+      if (!hasAcceptedTerms()) {
         requestAnimationFrame(() => {
           setIsOpen(true);
         });
@@ -69,7 +90,7 @@ export default function TermsOfUseModal() {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleFocus);
     };
-  }, []);
+  }, [hasAcceptedTerms]);
 
   const fetchTerms = useCallback(() => {
     setLoading(true);
@@ -142,8 +163,9 @@ export default function TermsOfUseModal() {
 
   const handleAccept = () => {
     const today = getTodayUTCDateString();
-    localStorage.setItem(STORAGE_KEY, today);
-    localStorage.setItem(LEGACY_STORAGE_KEY, 'true');
+    acceptedDateRef.current = today;
+    writeStorage(STORAGE_KEY, today);
+    writeStorage(LEGACY_STORAGE_KEY, 'true');
     setIsOpen(false);
   };
 
