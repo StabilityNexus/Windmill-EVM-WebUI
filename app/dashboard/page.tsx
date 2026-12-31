@@ -19,6 +19,7 @@ import {
   priceToRay,
 } from '@/lib/price';
 import WalletModal from '@/components/wallet/WalletModal';
+import OrderBookDepth from './OrderBookDepth';
 import { formatUnits } from 'ethers';
 import { Zap, X, ExternalLink, RefreshCw, Layers, CheckCircle2 } from 'lucide-react';
 
@@ -1386,6 +1387,13 @@ function DashboardPageContent({
                 </div>
               </div>
             )}
+
+            {/* Order Book Depth for the selected pair */}
+            <OrderBookDepth
+              orders={orders}
+              baseSymbol={orderType === 'Buy' ? tokenIn : tokenOut}
+              quoteSymbol={orderType === 'Buy' ? tokenOut : tokenIn}
+            />
 
             {/* Active Orders Section with Tabs */}
             <div className="border border-neutral-100 dark:border-neutral-800 rounded-3xl p-6 bg-white dark:bg-neutral-900 shadow-sm w-full">
