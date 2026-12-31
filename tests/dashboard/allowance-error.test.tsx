@@ -120,10 +120,35 @@ describe('Dashboard order submission allowance guard (#227)', () => {
     expect((submitButton as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('aborts without requesting approval when allowance read returns null data without an error', async () => {
+  it.each([null, undefined])(
+    'aborts without requesting approval when allowance read returns %s data without an error',
+    async (data) => {
+      mockBalanceAndAllowance(
+        { data: BigInt('2000000'), error: null },
+        { data, error: null }
+      );
+
+      render(<DashboardPage />);
+      selectUsdcToWethBuyPair();
+
+      const submitButton = await screen.findByRole('button', { name: 'Deploy Order' });
+      fireEvent.click(submitButton);
+
+      expect(
+        await screen.findByText('Could not read your USDC allowance. Please try again.')
+      ).toBeTruthy();
+      expect(mocks.approveERC20).not.toHaveBeenCalled();
+      expect(mocks.writeContract).not.toHaveBeenCalled();
+      expect((submitButton as HTMLButtonElement).disabled).toBe(false);
+    }
+  );
+
+  it('requests approval, waits for confirmation, and submits order when allowance is zero', async () => {
+    const approvalTxHash = '0x' + '2'.repeat(64);
+    mocks.approveERC20.mockResolvedValueOnce({ txHash: approvalTxHash, error: null });
     mockBalanceAndAllowance(
       { data: BigInt('2000000'), error: null },
-      { data: null, error: null }
+      { data: BigInt(0), error: null }
     );
 
     render(<DashboardPage />);
@@ -132,12 +157,21 @@ describe('Dashboard order submission allowance guard (#227)', () => {
     const submitButton = await screen.findByRole('button', { name: 'Deploy Order' });
     fireEvent.click(submitButton);
 
-    expect(
-      await screen.findByText('Could not read your USDC allowance. Please try again.')
-    ).toBeTruthy();
-    expect(mocks.approveERC20).not.toHaveBeenCalled();
-    expect(mocks.writeContract).not.toHaveBeenCalled();
-    expect((submitButton as HTMLButtonElement).disabled).toBe(false);
+    await waitFor(() => {
+      expect(mocks.approveERC20).toHaveBeenCalled();
+      expect(mocks.waitForReceipt).toHaveBeenCalledWith(
+        approvalTxHash,
+        expect.objectContaining({
+          session: expect.objectContaining({ fullAddress: ACCOUNT_A, chainId: SEPOLIA_ID }),
+        })
+      );
+      expect(mocks.writeContract).toHaveBeenCalledWith(
+        'createOrder',
+        expect.any(Array),
+        undefined,
+        expect.objectContaining({ fullAddress: ACCOUNT_A, chainId: SEPOLIA_ID })
+      );
+    });
   });
 
   it('skips approval and submits order when allowance read succeeds with sufficient allowance', async () => {
