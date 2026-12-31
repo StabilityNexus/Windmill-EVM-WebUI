@@ -217,7 +217,7 @@ export default function WalletModal() {
                 </p>
               </div>
             )}
-            <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto">
+            <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {walletOptions.map((wallet) => {
               return (
                 <button
