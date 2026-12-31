@@ -264,7 +264,9 @@ export default function DocsPage() {
                   platforms={{
                     macos: `forge --version && cast --version && anvil --version`,
                     linux: `forge --version && cast --version && anvil --version`,
-                    windows: `forge --version; cast --version; anvil --version`,
+                    windows: `forge --version
+cast --version
+anvil --version`,
                   }}
                 />
               </div>
@@ -276,7 +278,7 @@ export default function DocsPage() {
                   platforms={{
                     macos: `cp .env.example .env`,
                     linux: `cp .env.example .env`,
-                    windows: `Copy-Item .env.example .env`,
+                    windows: `copy .env.example .env`,
                   }}
                 />
                 <CodeBlock
