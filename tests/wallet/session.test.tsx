@@ -1,4 +1,4 @@
-import { act, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { INJECTED_WALLET_ID, WALLET_SESSION_KEY } from '@/context/WalletContext';
 import {
@@ -11,7 +11,7 @@ import {
   deferred,
   settle,
 } from '../helpers/mockWallet';
-import { renderWallet } from '../helpers/render';
+import { openModal, renderModal, renderWallet, sessionText, walletButton } from '../helpers/render';
 
 async function connected(id: string) {
   const view = renderWallet();
@@ -147,6 +147,29 @@ describe('C. Disconnection and session restoration', () => {
 
     expect(result.current.wallet.isConnected).toBe(false);
     expect(result.current.wallet.provider).toBeNull();
+    expect(metamask.listenerCount()).toBe(0);
+  });
+
+  it('does not let a pending restore finish after the user clicks an uninstalled wallet', async () => {
+    const restoreAccounts = deferred<unknown>();
+    const metamask = announceWallet(new MockProvider({ authorized: true }), METAMASK);
+    metamask.respond('eth_accounts', () => restoreAccounts.promise);
+    localStorage.setItem(WALLET_SESSION_KEY, 'io.metamask');
+
+    renderModal();
+    await waitFor(() => expect(metamask.callsTo('eth_accounts').length).toBeGreaterThan(0));
+
+    openModal();
+    fireEvent.click(walletButton('Rainbow'));
+    expect(screen.getByRole('alert').textContent).toContain('Rainbow is not installed in this browser');
+
+    await act(async () => {
+      restoreAccounts.resolve([ACCOUNT_A]);
+      await settle(50);
+    });
+
+    expect(sessionText()).toBe('disconnected');
+    expect(screen.getByRole('dialog', { name: 'Connect a Wallet' })).toBeTruthy();
     expect(metamask.listenerCount()).toBe(0);
   });
 

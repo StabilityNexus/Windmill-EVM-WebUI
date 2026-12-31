@@ -79,6 +79,7 @@ interface WalletContextType {
   refreshWallets: () => void;
   connectWallet: (walletId: string) => Promise<void>;
   disconnectWallet: () => void;
+  cancelPendingRestore: () => void;
   clearWalletError: () => void;
   switchNetwork: (networkName: string) => void;
   switchChain: (chainId: number) => Promise<void>;
@@ -595,6 +596,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setWalletError(null);
   }, []);
 
+  // Any explicit wallet row click is a user choice, including a wallet that is
+  // not installed. That has to beat a restore that is still in flight.
+  const cancelPendingRestore = useCallback(() => {
+    userActedRef.current = true;
+    operationRef.current += 1;
+  }, []);
+
   // ── Disconnect ────────────────────────────────────────────────────
   const disconnectWallet = useCallback(() => {
     userActedRef.current = true;
@@ -796,6 +804,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           refreshWallets,
           connectWallet,
           disconnectWallet,
+          cancelPendingRestore,
           clearWalletError,
           switchNetwork,
           switchChain,
@@ -816,6 +825,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           refreshWallets,
           connectWallet,
           disconnectWallet,
+          cancelPendingRestore,
           clearWalletError,
           switchNetwork,
           switchChain,

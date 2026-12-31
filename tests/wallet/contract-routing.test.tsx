@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WALLET_SESSION_KEY, WalletProvider, useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
 import { SUPPORTED_CHAINS, getTokenAddress } from '@/lib/contractConfig';
@@ -21,22 +21,40 @@ import {
   encodeTokens,
 } from '../helpers/mockWallet';
 
-let ethersImportGate = Promise.resolve();
+const ethersImport = vi.hoisted(() => {
+  let releaseHold: (() => void) | null = null;
+  let holdPromise: Promise<void> | null = null;
 
-vi.mock('ethers', async (importOriginal) => {
-  await ethersImportGate;
-  return importOriginal();
+  return {
+    hold() {
+      holdPromise = new Promise<void>((resolve) => {
+        releaseHold = resolve;
+      });
+    },
+    release() {
+      releaseHold?.();
+      releaseHold = null;
+      holdPromise = null;
+    },
+    async wait() {
+      if (holdPromise) await holdPromise;
+    },
+  };
+});
+
+vi.mock('@/lib/loadEthers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/loadEthers')>();
+  return {
+    loadEthers: async () => {
+      await ethersImport.wait();
+      return actual.loadEthers();
+    },
+  };
 });
 
 function holdEthersImport() {
-  let release = () => {};
-  ethersImportGate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return () => {
-    ethersImportGate = Promise.resolve();
-    release();
-  };
+  ethersImport.hold();
+  return () => ethersImport.release();
 }
 
 const SEPOLIA_ID = 11155111;
@@ -61,6 +79,21 @@ async function connectedExchange(id: string) {
 
 function sentTransactions(wallet: MockProvider) {
   return wallet.callsTo('eth_sendTransaction').map(([args]) => args.params?.[0] as Record<string, string>);
+}
+
+afterEach(() => {
+  ethersImport.release();
+});
+
+async function withSepoliaRpcUrl<T>(rpcUrl: string, run: () => Promise<T>): Promise<T> {
+  const sepolia = SUPPORTED_CHAINS[SEPOLIA_ID];
+  const originalRpcUrl = sepolia.rpcUrl;
+  sepolia.rpcUrl = rpcUrl;
+  try {
+    return await run();
+  } finally {
+    sepolia.rpcUrl = originalRpcUrl;
+  }
 }
 
 describe('E. Contract interactions and transaction routing', () => {
@@ -144,7 +177,13 @@ describe('E. Contract interactions and transaction routing', () => {
     const session = view.result.current.contract.captureSession();
     const release = holdEthersImport();
     const write = view.result.current.contract.writeContract('cancelOrder', [1], undefined, session);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(metamask.callsTo('eth_sendTransaction')).toHaveLength(0);
+
     await act(() => view.result.current.wallet.connectWallet('com.coinbase.wallet'));
+    await waitFor(() => expect(view.result.current.wallet.fullAddress).toBe(ACCOUNT_B));
     release();
 
     const { txHash, error } = await write;
@@ -161,8 +200,14 @@ describe('E. Contract interactions and transaction routing', () => {
 
     const release = holdEthersImport();
     const approval = view.result.current.contract.approveERC20(WETH, EXCHANGE, '1000', session);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(metamask.callsTo('eth_sendTransaction')).toHaveLength(0);
+
     metamask.accounts = [ACCOUNT_B];
     act(() => metamask.emit('accountsChanged', [ACCOUNT_B]));
+    await waitFor(() => expect(view.result.current.wallet.fullAddress).toBe(ACCOUNT_B));
     release();
 
     const { txHash, error } = await approval;
@@ -191,6 +236,53 @@ describe('E. Contract interactions and transaction routing', () => {
     );
     expect(metamask.callsTo('eth_getTransactionReceipt')).toHaveLength(0);
     vi.unstubAllGlobals();
+  });
+
+  it('does not ask the switched wallet for a receipt when the original network has no RPC URL', async () => {
+    const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const view = await connectedExchange('io.metamask');
+    const session = view.result.current.contract.captureSession();
+
+    await withSepoliaRpcUrl('', async () => {
+      metamask.chainId = LOCALHOST;
+      act(() => metamask.emit('chainChanged', LOCALHOST));
+
+      const receipt = await view.result.current.contract.waitForReceipt(TX_HASH, {
+        session,
+        timeoutMs: 30,
+        pollMs: 5,
+      });
+
+      expect(receipt.status).toBe('timeout');
+      expect(metamask.callsTo('eth_getTransactionReceipt')).toHaveLength(0);
+    });
+  });
+
+  it('still reads the receipt from the wallet when it stays on a network with no RPC URL', async () => {
+    const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const view = await connectedExchange('io.metamask');
+    const session = view.result.current.contract.captureSession();
+
+    await withSepoliaRpcUrl('', async () => {
+      const receipt = await view.result.current.contract.waitForReceipt(TX_HASH, { session, pollMs: 1 });
+      expect(receipt.status).toBe('success');
+      expect(metamask.callsTo('eth_getTransactionReceipt')).toHaveLength(1);
+    });
+  });
+
+  it('still reads the receipt from the wallet when chain lookup fails and there is no RPC URL', async () => {
+    const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const view = await connectedExchange('io.metamask');
+    const session = view.result.current.contract.captureSession();
+    metamask.respond('eth_chainId', () => {
+      throw new Error('chain unavailable');
+    });
+
+    await withSepoliaRpcUrl('', async () => {
+      const receipt = await view.result.current.contract.waitForReceipt(TX_HASH, { session, pollMs: 1 });
+      expect(receipt.status).toBe('success');
+      expect(metamask.callsTo('eth_getTransactionReceipt')).toHaveLength(1);
+    });
   });
 
   it('Test 37: an account change mid-flow stops the next write', async () => {

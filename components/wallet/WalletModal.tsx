@@ -40,6 +40,7 @@ export default function WalletModal() {
     isConnecting,
     connectingWallet,
     connectWallet,
+    cancelPendingRestore,
     walletError,
     clearWalletError,
     walletOptions,
@@ -120,6 +121,8 @@ export default function WalletModal() {
 
   const handleSelect = (option: WalletOption) => {
     clearWalletError();
+    // Clicking any wallet, installed or not, is an explicit choice over restore.
+    cancelPendingRestore();
     if (!option.installed) {
       setInstallTarget(option);
       return;

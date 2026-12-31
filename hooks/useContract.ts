@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useWallet, type EthereumProvider } from '@/context/WalletContext';
 import { WINDMILL_EXCHANGE_ABI, ERC20_ABI, SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } from '@/lib/contractConfig';
+import { loadEthers } from '@/lib/loadEthers';
 
 // ── Minimal ethers-free ABI encoding/provider ───────────────────────
 // We use the browser's built-in fetch + window.ethereum for calls
@@ -71,11 +72,21 @@ async function readTransactionReceipt(
     return (json.result ?? null) as { status?: string } | null;
   }
 
-  if (!provider) return null;
-  return (await provider.request({
-    method: 'eth_getTransactionReceipt',
-    params: [txHash],
-  })) as { status?: string } | null;
+  const walletLeftOriginalChain =
+    chainId !== null && walletChainId !== null && walletChainId !== chainId;
+
+  // No RPC URL is available. Ask the wallet when it is still on the sending
+  // chain, or when the current chain could not be read. Never ask a wallet
+  // that has already left the sending chain: the receipt lives on the
+  // original network.
+  if (provider && !walletLeftOriginalChain) {
+    return (await provider.request({
+      method: 'eth_getTransactionReceipt',
+      params: [txHash],
+    })) as { status?: string } | null;
+  }
+
+  return null;
 }
 
 /**
@@ -85,7 +96,9 @@ async function readTransactionReceipt(
 export function useContract() {
   const { fullAddress, chainId, provider, isConnected } = useWallet();
   const sessionRef = useRef({ provider, fullAddress, isConnected, chainId });
-  sessionRef.current = { provider, fullAddress, isConnected, chainId };
+  useLayoutEffect(() => {
+    sessionRef.current = { provider, fullAddress, isConnected, chainId };
+  }, [provider, fullAddress, isConnected, chainId]);
 
   // Snapshot the live session so a flow can refuse to continue on another wallet.
   const captureSession = useCallback((): WalletSession | null => {
@@ -139,7 +152,7 @@ export function useContract() {
         // Use provider if available, otherwise fallback to RPC fetch
         const target = chainId ? provider : null;
         if (target) {
-          const iface = new (await import('ethers')).Interface(WINDMILL_EXCHANGE_ABI);
+          const iface = new (await loadEthers()).Interface(WINDMILL_EXCHANGE_ABI);
           const calldata = iface.encodeFunctionData(method, args as never[]);
           const result = await target.request({
             method: 'eth_call',
@@ -151,7 +164,7 @@ export function useContract() {
 
         // Fallback: direct RPC
         if (rpcUrl) {
-          const iface = new (await import('ethers')).Interface(WINDMILL_EXCHANGE_ABI);
+          const iface = new (await loadEthers()).Interface(WINDMILL_EXCHANGE_ABI);
           const calldata = iface.encodeFunctionData(method, args as never[]);
           const resp = await fetch(rpcUrl, {
             method: 'POST',
@@ -196,7 +209,7 @@ export function useContract() {
       }
 
       try {
-        const { Interface } = await import('ethers');
+        const { Interface } = await loadEthers();
         const iface = new Interface(WINDMILL_EXCHANGE_ABI);
         const calldata = iface.encodeFunctionData(method, args as never[]);
 
@@ -271,7 +284,7 @@ export function useContract() {
     async (tokenAddress: string, method: string, args: unknown[] = []): Promise<ContractCallResult> => {
       try {
         const target = provider || null;
-        const { Interface } = await import('ethers');
+        const { Interface } = await loadEthers();
         const iface = new Interface(ERC20_ABI);
         const calldata = iface.encodeFunctionData(method, args as never[]);
 
@@ -323,7 +336,7 @@ export function useContract() {
       }
 
       try {
-        const { Interface } = await import('ethers');
+        const { Interface } = await loadEthers();
         const iface = new Interface(ERC20_ABI);
         const calldata = iface.encodeFunctionData('approve', [spender, amount]);
 
@@ -351,7 +364,7 @@ export function useContract() {
         return { data: null, error: 'Contract or RPC not configured' };
       }
       try {
-        const { JsonRpcProvider, Contract } = await import('ethers');
+        const { JsonRpcProvider, Contract } = await loadEthers();
         const rpcProvider = new JsonRpcProvider(rpcUrl);
         const contract = new Contract(contractAddress, WINDMILL_EXCHANGE_ABI, rpcProvider);
         
