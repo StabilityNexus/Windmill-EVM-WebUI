@@ -150,6 +150,14 @@ describe('price encoding migration configuration', () => {
     expect(getPriceEncodingV2StartOrderId(11155111, '0xABC', JSON.stringify({ '1:0xdef': 10 }))).toBeNull();
   });
 
+  it('never enables a deployment that settles in the old price direction', () => {
+    const address = '0x96dce657ba9bd3db2533bbee0b2e2dbf334232d2';
+    const config = JSON.stringify({ [`11155111:${address}`]: 1, [`1:${address}`]: 1 });
+    expect(getPriceEncodingV2StartOrderId(11155111, address, config)).toBeNull();
+    expect(getPriceEncodingV2StartOrderId(11155111, address.toUpperCase().replace('0X', '0x'), config)).toBeNull();
+    expect(getPriceEncodingV2StartOrderId(1, address, config)).toBe(1);
+  });
+
   it('keeps equal-decimal orders matchable without migration configuration', () => {
     expect(isPriceEncodingSafe(1, 18, 18, null)).toBe(true);
   });

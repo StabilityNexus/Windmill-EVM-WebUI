@@ -134,6 +134,13 @@ created with the corrected encoding, for example
 dashboard blocks new mixed-decimal orders and keeps automatic matching paused for existing ones.
 Equal-decimal pairs are unaffected.
 
+Only enable a deployment that includes the settlement fix from
+[Windmill-EVM-Contracts#37](https://github.com/StabilityNexus/Windmill-EVM-Contracts/pull/37). The current
+default Sepolia contract, `0x96dce657ba9bd3db2533bbee0b2e2dbf334232d2`, does not, so the dashboard keeps its
+mixed-decimal orders paused even if it is listed. Once a new contract is deployed, set its address in
+`NEXT_PUBLIC_CONTRACT_ADDRESS_SEPOLIA` and add an entry for it. Both are read at build time, so the GitHub
+Pages workflow needs them too.
+
 ---
 
 ## 📁 Project Structure

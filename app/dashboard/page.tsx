@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
 import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
-import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
+import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl, isOutdatedDeployment } from '@/lib/contractConfig';
 import {
   currentPriceRay,
   formatPrice,
@@ -666,7 +666,9 @@ function DashboardPageContent({
               getPriceEncodingV2StartOrderId(session.chainId, contractAddress) === null)
           ) {
             throw new Error(
-              'Mixed-decimal order creation is paused until this deployment completes the price encoding migration'
+              contractAddress && isOutdatedDeployment(session.chainId, contractAddress)
+                ? 'Mixed-decimal order creation is paused because this exchange contract is outdated'
+                : 'Mixed-decimal order creation is paused until this deployment completes the price encoding migration'
             );
           }
           const priceRayValue = priceToRay(startPrice, baseDecimals, quoteDecimals);
@@ -1460,9 +1462,11 @@ function DashboardPageContent({
                               <span
                                 className="text-[9px] px-2.5 py-0.5 rounded-full font-bold uppercase bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300"
                                 title={
-                                  order.tokenMetadataKnown
-                                    ? 'Configure NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS after legacy orders are cancelled'
-                                    : 'Token metadata is unavailable; automatic matching is disabled'
+                                  !order.tokenMetadataKnown
+                                    ? 'Token metadata is unavailable; automatic matching is disabled'
+                                    : chainId && contractAddress && isOutdatedDeployment(chainId, contractAddress)
+                                    ? 'This exchange contract is outdated and settles prices incorrectly'
+                                    : 'Configure NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS after legacy orders are cancelled'
                                 }
                               >
                                 {order.tokenMetadataKnown

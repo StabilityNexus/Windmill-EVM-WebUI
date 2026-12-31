@@ -1,4 +1,5 @@
 import { formatUnits, parseUnits } from 'ethers';
+import { isOutdatedDeployment } from './contractConfig';
 
 const RAY_DECIMALS = 27;
 export const MAX_SLOPE_RAY =
@@ -45,7 +46,7 @@ export function getPriceEncodingV2StartOrderId(
   address: string,
   configuredDeployments: string | undefined = process.env.NEXT_PUBLIC_PRICE_ENCODING_V2_DEPLOYMENTS
 ): number | null {
-  if (!configuredDeployments) return null;
+  if (!configuredDeployments || isOutdatedDeployment(chainId, address)) return null;
   try {
     const cutoffs = JSON.parse(configuredDeployments) as Record<string, unknown>;
     const cutoff = Number(cutoffs[`${chainId}:${address.toLowerCase()}`]);
