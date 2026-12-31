@@ -41,7 +41,7 @@ export default function Footer() {
             <ul className="flex flex-col gap-2">
               <li>
                 <a
-                  href="https://github.com/StabilityNexus/Windmill-EVM-Contracts"
+                  href="https://github.com/StabilityNexus/Windmill-EVM-WebUI"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-sm hover:text-white transition-colors"
