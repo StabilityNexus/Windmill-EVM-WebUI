@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
 import { useKeeperApiAvailable } from '@/hooks/useKeeperApiAvailable';
+import { ORDER_MESSAGES } from '@/utils/constants';
 import { SUPPORTED_TOKENS, getTokenAddress, getExplorerTxUrl } from '@/lib/contractConfig';
 import {
   currentPriceRay,
@@ -86,6 +87,15 @@ function parseUnitsExact(value: string, decimals: number): bigint | null {
 }
 
 
+
+function parseOrderExpiry(value: string): string {
+  if (!value) return '0';
+  const seconds = Math.floor(Date.parse(value) / 1000);
+  if (!Number.isFinite(seconds) || seconds <= Date.now() / 1000) {
+    throw new Error(ORDER_MESSAGES.invalidExpiry);
+  }
+  return seconds.toString();
+}
 
 function setSlopeDirection(value: string, negative: boolean): string {
   const magnitude = value.trim().replace(/^[+-]/, '');
@@ -700,7 +710,6 @@ function DashboardPageContent({
           const slopeRay = slopeRayValue.toString();
           const minPriceRay = minPriceRayValue.toString();
           const maxPriceRay = maxPriceRayValue.toString();
-          const expiryTs = expiry ? Math.floor(new Date(expiry).getTime() / 1000).toString() : '0';
 
           // Check token allowance
           setTxStatus('Verifying token allowance...');
@@ -714,6 +723,7 @@ function DashboardPageContent({
           const currentAllowance = BigInt(String(allowanceResult.data));
 
           if (currentAllowance < amountRaw) {
+            parseOrderExpiry(expiry);
             setTxStatus('Requesting ERC-20 approval...');
             const maxApproval = '0x' + 'f'.repeat(64);
             const approveResult = await approveERC20(tokenInAddr, contractAddress!, maxApproval, session);
@@ -732,6 +742,7 @@ function DashboardPageContent({
             setTxStatus('Approval confirmed. Submitting order...');
           }
 
+          const expiryTs = parseOrderExpiry(expiry);
           setTxStatus('Submitting order to Windmill Exchange contract...');
           const { txHash, error } = await writeContract('createOrder', [
             tokenInAddr,
@@ -761,6 +772,7 @@ function DashboardPageContent({
 
           setTxStatus(`Order deployed on-chain! Tx: ${txHash.slice(0, 10)}...`);
           setIsSubmitting(false);
+          setExpiry((current) => current === expiry ? '' : current);
           setAmount('1');
           fetchOnChainData();
           setTimeout(() => setTxStatus(null), 6000);
