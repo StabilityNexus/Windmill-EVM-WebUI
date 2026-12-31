@@ -160,7 +160,7 @@ export default function AboutPage() {
           </p>
           <div className="flex flex-wrap gap-3 justify-center">
             <a
-              href="https://github.com/StabilityNexus/Windmill-EVM-Contracts"
+              href="https://github.com/StabilityNexus/Windmill-EVM-WebUI"
               target="_blank"
               rel="noopener noreferrer"
               className="btn-premium-dark text-xs"
