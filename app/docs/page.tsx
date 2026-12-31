@@ -25,25 +25,29 @@ export default function DocsPage() {
     const container = containerRef.current;
     if (!container) return;
 
+    let observer: IntersectionObserver | null = null;
+
     // Small timeout lets React finish rendering the new section's DOM nodes
     const timer = setTimeout(() => {
       const children = container.querySelectorAll<HTMLElement>('[data-reveal]');
-      const observer = new IntersectionObserver(
+      observer = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
               entry.target.classList.add('revealed');
-              observer.unobserve(entry.target);
+              observer?.unobserve(entry.target);
             }
           });
         },
         { threshold: 0.05, rootMargin: '0px 0px -40px 0px' },
       );
-      children.forEach((child) => observer.observe(child));
-      return () => observer.disconnect();
+      children.forEach((child) => observer?.observe(child));
     }, 50);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      observer?.disconnect();
+    };
   }, [activeSection]);
 
   return (
