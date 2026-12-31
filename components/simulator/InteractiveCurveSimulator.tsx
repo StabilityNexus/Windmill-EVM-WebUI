@@ -144,10 +144,10 @@ export default function InteractiveCurveSimulator() {
     return `M ${points.join(' L ')}`;
   }, [sellStart, sellSlope]);
 
-  // Toggle play/pause (restarts from 0 if already settled at match point)
+  // Toggle play/pause (restarts from 0 if already settled at match point or reached the end)
   const togglePlay = () => {
     if (!isPlaying) {
-      if (crossingTime !== null && time >= crossingTime) {
+      if ((crossingTime !== null && time >= crossingTime) || time >= maxTime) {
         setTime(0);
       }
       setIsPlaying(true);
