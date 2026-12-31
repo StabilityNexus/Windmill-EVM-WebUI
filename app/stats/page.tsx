@@ -194,47 +194,49 @@ export default function StatsPage() {
         <div data-reveal className="reveal-fade-up">
           <h2 className="text-lg font-bold text-black dark:text-white mb-4">Supported Networks</h2>
           <div className="border border-neutral-100 dark:border-neutral-800 rounded-2xl overflow-hidden">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-neutral-50 dark:bg-neutral-800/80 text-neutral-500 dark:text-neutral-400 uppercase tracking-wider font-bold text-[10px]">
-                  <th className="text-left p-3">Network</th>
-                  <th className="text-left p-3">Chain ID</th>
-                  <th className="text-left p-3">Currency</th>
-                  <th className="text-left p-3">Status</th>
-                  <th className="text-left p-3">Explorer</th>
-                </tr>
-              </thead>
-              <tbody>
-                {supportedChains.map((chain) => (
-                  <tr key={chain.chainId} className="border-t border-neutral-100 dark:border-neutral-800 hover:bg-neutral-50/50 dark:hover:bg-neutral-800/50 transition-colors">
-                    <td className="p-3 font-semibold text-black dark:text-white">{chain.name}</td>
-                    <td className="p-3 font-mono text-neutral-500 dark:text-neutral-400">{chain.chainId}</td>
-                    <td className="p-3 text-neutral-600 dark:text-neutral-300">{chain.nativeCurrency.symbol}</td>
-                    <td className="p-3">
-                      <span
-                        className={`text-[9px] px-2 py-0.5 rounded-full font-bold ${
-                          chain.contractAddress
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
-                            : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
-                        }`}
-                      >
-                        {chain.contractAddress ? 'Deployed' : 'Pending'}
-                      </span>
-                    </td>
-                    <td className="p-3">
-                      <a
-                        href={chain.explorerUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white underline transition-colors"
-                      >
-                        View →
-                      </a>
-                    </td>
+            <div className="docs-table-scroll overflow-x-auto">
+              <table className="w-full min-w-[560px] text-xs">
+                <thead>
+                  <tr className="bg-neutral-50 dark:bg-neutral-800/80 text-neutral-500 dark:text-neutral-400 uppercase tracking-wider font-bold text-[10px]">
+                    <th className="text-left p-3 whitespace-nowrap">Network</th>
+                    <th className="text-left p-3 whitespace-nowrap">Chain ID</th>
+                    <th className="text-left p-3 whitespace-nowrap">Currency</th>
+                    <th className="text-left p-3 whitespace-nowrap">Status</th>
+                    <th className="text-left p-3 whitespace-nowrap">Explorer</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {supportedChains.map((chain) => (
+                    <tr key={chain.chainId} className="border-t border-neutral-100 dark:border-neutral-800 hover:bg-neutral-50/50 dark:hover:bg-neutral-800/50 transition-colors">
+                      <td className="p-3 font-semibold text-black dark:text-white whitespace-nowrap">{chain.name}</td>
+                      <td className="p-3 font-mono text-neutral-500 dark:text-neutral-400 whitespace-nowrap">{chain.chainId}</td>
+                      <td className="p-3 text-neutral-600 dark:text-neutral-300 whitespace-nowrap">{chain.nativeCurrency.symbol}</td>
+                      <td className="p-3 whitespace-nowrap">
+                        <span
+                          className={`text-[9px] px-2 py-0.5 rounded-full font-bold ${
+                            chain.contractAddress
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
+                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
+                          }`}
+                        >
+                          {chain.contractAddress ? 'Deployed' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="p-3 whitespace-nowrap">
+                        <a
+                          href={chain.explorerUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-neutral-500 dark:text-neutral-400 hover:text-black dark:hover:text-white underline transition-colors"
+                        >
+                          View →
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
