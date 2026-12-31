@@ -385,23 +385,24 @@ WETH_ADDRESS=0xC02a...     # Chain-specific WETH address`}
               </p>
 
               <div className="border border-neutral-100 dark:border-neutral-800 rounded-2xl overflow-hidden">
-                <table className="w-full text-xs">
+                <div className="docs-table-scroll overflow-x-auto">
+                <table className="w-full min-w-[640px] text-xs">
                   <thead>
                     <tr className="bg-neutral-50 dark:bg-neutral-800/80 text-neutral-400 uppercase tracking-wider text-[10px] font-bold">
-                      <th className="text-left p-3">Network</th>
-                      <th className="text-left p-3">Chain ID</th>
-                      <th className="text-left p-3">Type</th>
-                      <th className="text-left p-3">RPC</th>
-                      <th className="text-left p-3">Contract</th>
+                      <th className="text-left p-3 whitespace-nowrap">Network</th>
+                      <th className="text-left p-3 whitespace-nowrap">Chain ID</th>
+                      <th className="text-left p-3 whitespace-nowrap">Type</th>
+                      <th className="text-left p-3 whitespace-nowrap">RPC</th>
+                      <th className="text-left p-3 whitespace-nowrap">Contract</th>
                     </tr>
                   </thead>
                   <tbody>
                     {Object.values(SUPPORTED_CHAINS).map((chain) => (
                       <tr key={chain.chainId} className="border-t border-neutral-100 dark:border-neutral-800 hover:bg-neutral-50/50 dark:hover:bg-neutral-800/50">
-                        <td className="p-3 font-semibold text-black dark:text-white">{chain.name}</td>
-                        <td className="p-3 font-mono text-muted-foreground">{chain.chainId}</td>
-                        <td className="p-3 text-muted-foreground">{chain.networkType}</td>
-                        <td className="p-3 text-muted-foreground font-mono text-[10px] max-w-[200px] truncate">{chain.rpcUrl}</td>
+                        <td className="p-3 font-semibold text-black dark:text-white whitespace-nowrap">{chain.name}</td>
+                        <td className="p-3 font-mono text-muted-foreground whitespace-nowrap">{chain.chainId}</td>
+                        <td className="p-3 text-muted-foreground whitespace-nowrap">{chain.networkType}</td>
+                        <td className="p-3 text-muted-foreground font-mono text-[10px] whitespace-nowrap">{chain.rpcUrl}</td>
                         <td className="p-3">
                           {chain.contractAddress ? (
                             <a
@@ -420,6 +421,7 @@ WETH_ADDRESS=0xC02a...     # Chain-specific WETH address`}
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             </div>
           )}
