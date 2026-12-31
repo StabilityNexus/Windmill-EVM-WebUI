@@ -163,6 +163,27 @@ body {
   background: #454545;
 }
 
+.docs-table-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4d4 transparent;
+}
+.docs-table-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+.docs-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.docs-table-scroll::-webkit-scrollbar-thumb {
+  background: #d4d4d4;
+  border-radius: 999px;
+}
+.dark .docs-table-scroll {
+  scrollbar-color: #2e2e2e transparent;
+}
+.dark .docs-table-scroll::-webkit-scrollbar-thumb {
+  background: #2e2e2e;
+}
+
 /* ── Premium Background patterns ───────────────────────────────── */
 
 .bg-light-mesh {
