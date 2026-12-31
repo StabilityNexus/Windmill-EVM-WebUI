@@ -705,10 +705,13 @@ function DashboardPageContent({
           // Check token allowance
           setTxStatus('Verifying token allowance...');
           const allowanceResult = await readERC20(tokenInAddr, 'allowance', [session.fullAddress, contractAddress]);
-          const currentAllowance =
-            allowanceResult.data !== null && allowanceResult.data !== undefined
-              ? BigInt(String(allowanceResult.data))
-              : BigInt(0);
+          if (allowanceResult.error || allowanceResult.data === null || allowanceResult.data === undefined) {
+            setTxStatus(`Could not read your ${tokenIn} allowance. Please try again.`);
+            setIsSubmitting(false);
+            return;
+          }
+
+          const currentAllowance = BigInt(String(allowanceResult.data));
 
           if (currentAllowance < amountRaw) {
             setTxStatus('Requesting ERC-20 approval...');
