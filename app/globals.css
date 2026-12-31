@@ -535,3 +535,13 @@ body {
     animation: none;
   }
 }
+/* The Terms reader provides its own desktop scrollbar alongside the document. */
+@media (min-width: 1024px) {
+  html:has(#terms-document) {
+    scrollbar-width: none;
+  }
+
+  html:has(#terms-document)::-webkit-scrollbar {
+    display: none;
+  }
+}
