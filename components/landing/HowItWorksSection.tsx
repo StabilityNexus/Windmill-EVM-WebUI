@@ -3,14 +3,18 @@
 import { STEPS } from '@/utils/constants';
 import { useScrollRevealChildren } from '@/hooks/useScrollReveal';
 
-export default function HowItWorksSection() {
+export default function HowItWorksSection({ standalone = false }: { standalone?: boolean }) {
   const containerRef = useScrollRevealChildren<HTMLDivElement>({ threshold: 0.1 });
 
   return (
     <section
       id="how-it-works"
       ref={containerRef}
-      className="bg-white dark:bg-[#0a0a0a] text-foreground section-padding border-t border-black/5 dark:border-white/10 transition-colors duration-300"
+      className={`bg-white dark:bg-[#0a0a0a] text-foreground transition-colors duration-300 ${
+        standalone
+          ? 'py-16'
+          : 'section-padding border-t border-black/5 dark:border-white/10'
+      }`}
     >
       <div className="mx-auto max-w-5xl px-6 md:px-8">
         {/* Section Header */}
