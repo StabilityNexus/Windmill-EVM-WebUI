@@ -12,6 +12,7 @@ import {
   Zap, 
   Building2, 
   Pause, 
+  CircleHelp,
   CheckCircle2, 
   Lock, 
   Binary, 
@@ -31,27 +32,46 @@ export default function StatsPage() {
   const { readContract, canRead } = useContract();
   const containerRef = useScrollRevealChildren<HTMLDivElement>({ threshold: 0.1 });
 
-  const [totalOrders, setTotalOrders] = useState<number | null>(null);
-  const [isPaused, setIsPaused] = useState(false);
-  const [protocolFee, setProtocolFee] = useState<number | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    reader: typeof readContract;
+    totalOrders: number | null;
+    isPaused: boolean | null;
+    protocolFee: number | null;
+  } | null>(null);
 
   // Fetch on-chain stats. These are public view calls, so they run as soon as
   // a contract address resolves (default chain's public RPC, or the
   // connected wallet's chain) — no wallet connection required.
   useEffect(() => {
     if (!canRead) return;
+    let ignore = false;
     const fetchStats = async () => {
       const [totalResult, pausedResult, feeResult] = await Promise.all([
         readContract('totalOrders'),
         readContract('paused'),
         readContract('protocolFeeBps'),
       ]);
-      if (totalResult.data !== null) setTotalOrders(Number(totalResult.data));
-      if (pausedResult.data !== null) setIsPaused(Boolean(pausedResult.data));
-      if (feeResult.data !== null) setProtocolFee(Number(feeResult.data));
+      if (ignore) return;
+      setSnapshot({
+        reader: readContract,
+        totalOrders: totalResult.data === null ? null : Number(totalResult.data),
+        isPaused: typeof pausedResult.data === 'boolean' ? pausedResult.data : null,
+        protocolFee: feeResult.data === null ? null : Number(feeResult.data),
+      });
     };
     fetchStats();
+    return () => {
+      ignore = true;
+    };
   }, [canRead, readContract]);
+
+  // useContract changes the reader when the chain, deployment or provider changes.
+  // Hide the old snapshot immediately, even before the new effect runs.
+  const current = canRead && snapshot?.reader === readContract ? snapshot : null;
+  const totalOrders = current?.totalOrders ?? null;
+  const isPaused = current?.isPaused ?? null;
+  const protocolFee = current?.protocolFee ?? null;
+  const fallback = canRead && !current ? 'Loading…' : 'Unavailable';
 
   const stats: StatCard[] = useMemo(
     () => [
@@ -61,7 +81,7 @@ export default function StatsPage() {
         icon: BarChart2,
         bgClass: 'bg-[#EFF6FF]',
         textClass: 'text-[#2563EB]',
-        change: canRead ? 'Live from contract' : 'Loading…',
+        change: totalOrders !== null ? 'Live from contract' : fallback,
       },
       {
         label: 'Supported Chains',
@@ -84,14 +104,14 @@ export default function StatsPage() {
         icon: Building2,
         bgClass: 'bg-[#FAF5FF]',
         textClass: 'text-[#9333EA]',
-        change: canRead ? 'Configurable by owner' : 'Loading…',
+        change: protocolFee !== null ? 'Configurable by owner' : fallback,
       },
       {
         label: 'Exchange Status',
-        value: isPaused ? 'Paused' : 'Active',
-        icon: isPaused ? Pause : CheckCircle2,
-        bgClass: isPaused ? 'bg-red-50' : 'bg-emerald-50',
-        textClass: isPaused ? 'text-red-600' : 'text-emerald-700',
+        value: isPaused === null ? fallback : isPaused ? 'Paused' : 'Active',
+        icon: isPaused === null ? CircleHelp : isPaused ? Pause : CheckCircle2,
+        bgClass: isPaused === null ? 'bg-neutral-50' : isPaused ? 'bg-red-50' : 'bg-emerald-50',
+        textClass: isPaused === null ? 'text-neutral-500' : isPaused ? 'text-red-600' : 'text-emerald-700',
       },
       {
         label: 'Settlement',
@@ -118,7 +138,7 @@ export default function StatsPage() {
         change: 'Hard-coded cap (500 bps)',
       },
     ],
-    [totalOrders, isPaused, protocolFee, canRead]
+    [totalOrders, isPaused, protocolFee, fallback]
   );
 
   const supportedChains = Object.values(SUPPORTED_CHAINS);
