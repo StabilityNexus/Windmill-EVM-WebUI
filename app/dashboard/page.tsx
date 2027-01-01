@@ -175,6 +175,8 @@ function DashboardPageContent({
   const [orders, setOrders] = useState<Order[]>([]);
   const [settledHistory, setSettledHistory] = useState<SettledMatch[]>([]);
   const [isLoadingOnChain, setIsLoadingOnChain] = useState<boolean>(false);
+  const onChainRequestRef = useRef(0);
+  const lastChainIdRef = useRef<number | null>(null);
 
   // ── Stats ─────────────────────────────────────────────────────────
   const [totalOrders, setTotalOrders] = useState<number | null>(null);
@@ -325,7 +327,25 @@ function DashboardPageContent({
   
   // ── Fetch on-chain data ───────────────────────────────────────────
   const fetchOnChainData = useCallback(async () => {
-    if (!isReady || !chainId || !deploymentId) return;
+    const requestId = ++onChainRequestRef.current;
+
+    if (!isReady || !chainId || !deploymentId) {
+      lastChainIdRef.current = null;
+      setOrders([]);
+      setSettledHistory([]);
+      setTotalOrders(null);
+      setIsPaused(false);
+      setIsLoadingOnChain(false);
+      return;
+    }
+
+    if (lastChainIdRef.current !== null && lastChainIdRef.current !== chainId) {
+      setOrders([]);
+      setSettledHistory([]);
+      setTotalOrders(null);
+      setIsPaused(false);
+    }
+    lastChainIdRef.current = chainId;
     const fetchDeploymentId = deploymentId;
     setIsLoadingOnChain(true);
 
@@ -341,7 +361,7 @@ function DashboardPageContent({
         fetchEvents('OrderCancelled'),
         fetchEvents('OrderFilled'),
       ]);
-      if (deploymentIdRef.current !== fetchDeploymentId) return;
+      if (requestId !== onChainRequestRef.current || deploymentIdRef.current !== fetchDeploymentId) return;
 
       const totalCount = totalResult.data !== null ? Number(totalResult.data) : 0;
       if (totalResult.data !== null) setTotalOrders(totalCount);
@@ -378,7 +398,7 @@ function DashboardPageContent({
           orderPromises.push(readContract('getOrder', [i]));
         }
         const orderResults = await Promise.all(orderPromises);
-        if (deploymentIdRef.current !== fetchDeploymentId) return;
+        if (requestId !== onChainRequestRef.current || deploymentIdRef.current !== fetchDeploymentId) return;
 
         orderResults.forEach((res, idx) => {
           if (!res.data) return;
@@ -549,13 +569,18 @@ function DashboardPageContent({
             keeper: keeper ? `${keeper.slice(0, 6)}...${keeper.slice(-4)}` : 'Keeper',
           });
         });
+      } else {
+        setOrders([]);
       }
       if (deploymentIdRef.current !== fetchDeploymentId) return;
       setSettledHistory(parsedMatches.reverse());
     } catch (err) {
+      if (requestId !== onChainRequestRef.current) return;
       console.error('Error fetching on-chain data:', err);
     } finally {
-      setIsLoadingOnChain(false);
+      if (requestId === onChainRequestRef.current) {
+        setIsLoadingOnChain(false);
+      }
     }
   }, [isReady, readContract, fetchEvents, chainId, contractAddress, deploymentId]);
 
