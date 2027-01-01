@@ -257,11 +257,31 @@ export default function KeepersPage() {
   // ── Live Keeper State & Contract Events ──────────────────────────────
   const [keeperRunning, setKeeperRunning] = useState(false);
   const [keeperLogs, setKeeperLogs] = useState<string[]>([]);
-  const [totalOrders, setTotalOrders] = useState<number | null>(null);
-  const [matchCount, setMatchCount] = useState<number>(0);
-  const [matchedEvents, setMatchedEvents] = useState<Array<{ status: string; detail: string; time: string; keeper: string }>>([]);
-
   const { readContract, isReady, fetchEvents } = useContract();
+  const [onChainState, setOnChainState] = useState<{
+    readContract: typeof readContract | null;
+    fetchEvents: typeof fetchEvents | null;
+    totalOrders: number | null;
+    matchCount: number;
+    matchedEvents: Array<{ status: string; detail: string; time: string; keeper: string }>;
+  }>({
+    readContract: null,
+    fetchEvents: null,
+    totalOrders: null,
+    matchCount: 0,
+    matchedEvents: [],
+  });
+
+  const isCurrentNetwork =
+    isReady &&
+    onChainState.readContract === readContract &&
+    onChainState.fetchEvents === fetchEvents;
+  const totalOrders = isCurrentNetwork ? onChainState.totalOrders : null;
+  const matchCount = isCurrentNetwork ? onChainState.matchCount : 0;
+  const matchedEvents = useMemo(
+    () => (isCurrentNetwork ? onChainState.matchedEvents : []),
+    [isCurrentNetwork, onChainState.matchedEvents]
+  );
 
   // Poll keeper status from API
   useEffect(() => {
@@ -289,32 +309,48 @@ export default function KeepersPage() {
   // Fetch on-chain orders & match events
   useEffect(() => {
     if (!isReady) return;
+    let cancelled = false;
     const fetchOnChainData = async () => {
-      const { data: total } = await readContract('totalOrders');
-      if (total !== null) {
-        setTotalOrders(Number(total));
+      const [{ data: total }, { data: events }] = await Promise.all([
+        readContract('totalOrders'),
+        fetchEvents('OrderMatched'),
+      ]);
+      if (cancelled) return;
+
+      const nextTotal = total !== null ? Number(total) : null;
+      let nextMatchCount = 0;
+      let nextMatchedEvents: Array<{ status: string; detail: string; time: string; keeper: string }> = [];
+      if (events && Array.isArray(events)) {
+        nextMatchCount = events.length;
+        nextMatchedEvents = events
+          .slice(-10)
+          .map((ev: unknown) => {
+            const e = ev as { args?: { buyOrderId?: bigint; sellOrderId?: bigint; keeper?: string } };
+            const buyId = e.args?.buyOrderId?.toString() || '?';
+            const sellId = e.args?.sellOrderId?.toString() || '?';
+            const keeperAddr = e.args?.keeper ? `${e.args.keeper.slice(0, 6)}...${e.args.keeper.slice(-4)}` : 'Node';
+            return {
+              status: 'SUCCESS',
+              detail: `Buy #${buyId} matched Sell #${sellId} on-chain`,
+              time: 'On-Chain Event',
+              keeper: keeperAddr,
+            };
+          })
+          .reverse();
       }
 
-      // Fetch OrderMatched events
-      const { data: events } = await fetchEvents('OrderMatched');
-      if (events && Array.isArray(events)) {
-        setMatchCount(events.length);
-        const parsed = events.slice(-10).map((ev: unknown) => {
-          const e = ev as { args?: { buyOrderId?: bigint; sellOrderId?: bigint; keeper?: string } };
-          const buyId = e.args?.buyOrderId?.toString() || '?';
-          const sellId = e.args?.sellOrderId?.toString() || '?';
-          const keeperAddr = e.args?.keeper ? `${e.args.keeper.slice(0, 6)}...${e.args.keeper.slice(-4)}` : 'Node';
-          return {
-            status: 'SUCCESS',
-            detail: `Buy #${buyId} matched Sell #${sellId} on-chain`,
-            time: 'On-Chain Event',
-            keeper: keeperAddr,
-          };
-        });
-        setMatchedEvents(parsed.reverse());
-      }
+      setOnChainState({
+        readContract,
+        fetchEvents,
+        totalOrders: nextTotal,
+        matchCount: nextMatchCount,
+        matchedEvents: nextMatchedEvents,
+      });
     };
-    fetchOnChainData();
+    void fetchOnChainData();
+    return () => {
+      cancelled = true;
+    };
   }, [isReady, readContract, fetchEvents]);
 
   // Combine keeper process stdout logs and on-chain match events
