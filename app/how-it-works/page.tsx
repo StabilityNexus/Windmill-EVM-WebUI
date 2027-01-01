@@ -6,10 +6,8 @@ export default function HowItWorksPage() {
     <main className="w-full min-h-screen bg-background text-foreground pt-24 transition-colors duration-300">
       {/* Wallet connection modal */}
       <WalletModal />
-      
-      <div className="py-12">
-        <HowItWorksSection />
-      </div>
+
+      <HowItWorksSection standalone />
     </main>
   );
 }

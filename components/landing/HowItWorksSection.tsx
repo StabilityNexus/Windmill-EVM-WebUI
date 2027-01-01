@@ -3,14 +3,18 @@
 import { STEPS } from '@/utils/constants';
 import { useScrollRevealChildren } from '@/hooks/useScrollReveal';
 
-export default function HowItWorksSection() {
+export default function HowItWorksSection({ standalone = false }: { standalone?: boolean }) {
   const containerRef = useScrollRevealChildren<HTMLDivElement>({ threshold: 0.1 });
 
   return (
     <section
       id="how-it-works"
       ref={containerRef}
-      className="bg-white dark:bg-[#0a0a0a] text-foreground section-padding border-t border-black/5 dark:border-white/10 transition-colors duration-300"
+      className={`bg-white dark:bg-[#0a0a0a] text-foreground transition-colors duration-300 ${
+        standalone
+          ? 'py-16'
+          : 'section-padding border-t border-black/5 dark:border-white/10'
+      }`}
     >
       <div className="mx-auto max-w-5xl px-6 md:px-8">
         {/* Section Header */}
@@ -34,7 +38,7 @@ export default function HowItWorksSection() {
               className="reveal-3d-flip relative group flex flex-col gap-2"
             >
               {/* Bullet Node */}
-              <div className="absolute -left-[29px] md:-left-[47px] top-1 flex h-4 w-4 md:h-6 md:w-6 items-center justify-center rounded-full bg-white dark:bg-neutral-900 border border-black/15 dark:border-white/20 transition-all duration-300 group-hover:border-black dark:group-hover:border-white group-hover:scale-110">
+              <div className="absolute -left-[32px] md:-left-[52px] top-0 flex h-4 w-4 md:h-6 md:w-6 items-center justify-center rounded-full bg-white dark:bg-neutral-900 border border-black/15 dark:border-white/20 transition-all duration-300 group-hover:border-black dark:group-hover:border-white group-hover:scale-110">
                 <div className="h-1.5 w-1.5 md:h-2 md:w-2 rounded-full bg-neutral-200 dark:bg-neutral-700 group-hover:bg-black dark:group-hover:bg-white transition-colors" />
               </div>
 

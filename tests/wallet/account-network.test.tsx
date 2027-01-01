@@ -1,8 +1,12 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import React from 'react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 import { WalletProvider, useWallet } from '@/context/WalletContext';
 import { useContract } from '@/hooks/useContract';
-import { SUPPORTED_CHAINS } from '@/lib/contractConfig';
+import { DEFAULT_CHAIN_ID, SUPPORTED_CHAINS } from '@/lib/contractConfig';
+import { WALLET_MESSAGES } from '@/utils/constants';
+import Navbar from '@/components/layout/Navbar';
+import WalletModal from '@/components/wallet/WalletModal';
 import {
   ACCOUNT_A,
   ACCOUNT_B,
@@ -122,8 +126,7 @@ describe('D. Account and network management', () => {
       expect(coinbase.request).not.toHaveBeenCalled();
     });
 
-    it('keeps the current chain when the user rejects the switch', async () => {
-      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    it('keeps the current chain and sets walletError when the user rejects the switch', async () => {
       const metamask = announceWallet(new MockProvider({ chainId: SEPOLIA }), METAMASK);
       metamask.respond('wallet_switchEthereumChain', () => Promise.reject({ code: 4001 }));
       const view = await connectedTo('io.metamask');
@@ -131,7 +134,36 @@ describe('D. Account and network management', () => {
       await act(() => view.result.current.wallet.switchChain(31337));
 
       expect(view.result.current.wallet.chainId).toBe(11155111);
-      expect(errorLog).toHaveBeenCalled();
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.switchRejected);
+    });
+
+    it('derives the default network label for display without faking chainId when no wallet exists', async () => {
+      const view = renderSession();
+
+      expect(view.result.current.wallet.chainId).toBeNull();
+      expect(view.result.current.wallet.isConnected).toBe(false);
+      expect(view.result.current.wallet.network).toBe(SUPPORTED_CHAINS[DEFAULT_CHAIN_ID].shortName);
+      expect(view.result.current.contract.captureSession()).toBeNull();
+
+      await act(() => view.result.current.wallet.switchChain(31337));
+      expect(view.result.current.wallet.chainId).toBeNull();
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.noWalletSwitch);
+
+      act(() => view.result.current.wallet.clearWalletError());
+      act(() => view.result.current.wallet.switchNetwork('Localhost'));
+      expect(view.result.current.wallet.chainId).toBeNull();
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.noWalletSwitch);
+    });
+
+    it('keeps the actual eth_chainId and sets an error when switch resolves without changing chains', async () => {
+      const metamask = announceWallet(new MockProvider({ chainId: SEPOLIA }), METAMASK);
+      metamask.respond('wallet_switchEthereumChain', () => null);
+      const view = await connectedTo('io.metamask');
+
+      await act(() => view.result.current.wallet.switchChain(31337));
+
+      expect(view.result.current.wallet.chainId).toBe(11155111);
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.switchMismatch('Localhost'));
     });
 
     it('ignores unsupported networks and does nothing while disconnected', async () => {
@@ -141,33 +173,94 @@ describe('D. Account and network management', () => {
 
       await act(() => view.result.current.wallet.switchChain(31337));
       expect(metamask.request).not.toHaveBeenCalled();
+      expect(view.result.current.wallet.chainId).toBeNull();
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.noConnectedWallet);
 
       await act(() => view.result.current.wallet.connectWallet('io.metamask'));
+      expect(view.result.current.wallet.walletError).toBeNull();
       await act(() => view.result.current.wallet.switchChain(999_999));
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.unsupportedNetwork);
       act(() => view.result.current.wallet.switchNetwork('Narnia'));
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.unsupportedNetwork);
       expect(metamask.callsTo('wallet_switchEthereumChain')).toHaveLength(0);
       expect(view.result.current.wallet.chainId).toBe(11155111);
     });
 
     it.each([
-      ['adds and switches', true, true, 31337],
-      ['adds but the wallet stays put', true, false, 11155111],
-      ['fails to add', false, false, 11155111],
-    ])('when the chain is unknown to the wallet and it %s', async (_label, addOk, switches, expected) => {
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      ['adds and switches', true, true, false, 31337, null],
+      ['adds and switches on follow-up switch', true, false, true, 31337, null],
+      ['adds but the wallet stays put', true, false, false, 11155111, WALLET_MESSAGES.addedNotSwitched('Localhost')],
+      ['fails to add', false, false, false, 11155111, 'add failed'],
+    ])(
+      'when the chain is unknown to the wallet and it %s',
+      async (_label, addOk, switchesOnAdd, switchesOnRetry, expectedChainId, expectedError) => {
+        const metamask = announceWallet(new MockProvider({ chainId: SEPOLIA }), METAMASK);
+        let added = false;
+        metamask.respond('wallet_switchEthereumChain', () => {
+          if (added && switchesOnRetry) {
+            metamask.chainId = LOCALHOST;
+            return null;
+          }
+          return Promise.reject({ code: 4902 });
+        });
+        metamask.respond('wallet_addEthereumChain', () => {
+          if (!addOk) return Promise.reject(new Error('add failed'));
+          added = true;
+          if (switchesOnAdd) metamask.chainId = LOCALHOST;
+          return null;
+        });
+        const view = await connectedTo('io.metamask');
+
+        await act(() => view.result.current.wallet.switchChain(31337));
+
+        expect(metamask.callsTo('wallet_addEthereumChain')[0][0].params?.[0]).toMatchObject({ chainId: LOCALHOST });
+        expect(view.result.current.wallet.chainId).toBe(expectedChainId);
+        expect(view.result.current.wallet.walletError).toBe(expectedError);
+      }
+    );
+
+    it('sets an error when adding a chain is rejected by the user', async () => {
       const metamask = announceWallet(new MockProvider({ chainId: SEPOLIA }), METAMASK);
       metamask.respond('wallet_switchEthereumChain', () => Promise.reject({ code: 4902 }));
-      metamask.respond('wallet_addEthereumChain', () => {
-        if (!addOk) return Promise.reject(new Error('add failed'));
-        if (switches) metamask.chainId = LOCALHOST;
-        return null;
-      });
+      metamask.respond('wallet_addEthereumChain', () => Promise.reject({ code: 4001 }));
       const view = await connectedTo('io.metamask');
 
       await act(() => view.result.current.wallet.switchChain(31337));
 
-      expect(metamask.callsTo('wallet_addEthereumChain')[0][0].params?.[0]).toMatchObject({ chainId: LOCALHOST });
-      expect(view.result.current.wallet.chainId).toBe(expected);
+      expect(view.result.current.wallet.chainId).toBe(11155111);
+      expect(view.result.current.wallet.walletError).toBe(WALLET_MESSAGES.addRejected('Localhost'));
+    });
+
+    it('surfaces switch errors in Navbar and clears them on dismiss or chain recovery', async () => {
+      const metamask = announceWallet(new MockProvider({ chainId: SEPOLIA }), METAMASK);
+      metamask.respond('wallet_switchEthereumChain', () => Promise.reject({ code: 4001 }));
+      render(
+        <WalletProvider>
+          <Navbar />
+          <WalletModal />
+        </WalletProvider>
+      );
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Connect Wallet' })[0]);
+      fireEvent.click(await screen.findByRole('button', { name: /^MetaMask/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+      fireEvent.click(screen.getByRole('button', { name: /Sepolia/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Localhost' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain(WALLET_MESSAGES.switchRejected);
+
+      fireEvent.click(screen.getByRole('button', { name: WALLET_MESSAGES.dismissError }));
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /Sepolia/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Localhost' }));
+      await screen.findByRole('alert');
+
+      metamask.chainId = LOCALHOST;
+      act(() => metamask.emit('chainChanged', LOCALHOST));
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 });
