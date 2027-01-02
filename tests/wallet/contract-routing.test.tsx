@@ -45,6 +45,18 @@ function sentTransactions(wallet: MockProvider) {
 }
 
 describe('E. Contract interactions and transaction routing', () => {
+  it('distinguishes encoding failures from provider rejections', async () => {
+    const wallet = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
+    const view = await connectedExchange('io.metamask');
+    const { contract } = view.result.current;
+    expect(await contract.writeContract('cancelOrder', [])).toMatchObject({ failureStage: 'prepare' });
+    expect(sentTransactions(wallet)).toHaveLength(0);
+    wallet.respond('eth_sendTransaction', () => Promise.reject({ code: 4001, message: 'Rejected' }));
+    expect(await contract.writeContract('cancelOrder', [1])).toMatchObject({
+      txHash: null, failureStage: 'send', errorCode: 4001,
+    });
+  });
+
   it('Test 29: reads and writes go through the selected wallet with its account and chain', async () => {
     const metamask = announceWallet(new MockProvider({ accounts: [ACCOUNT_A] }), METAMASK);
     const coinbase = announceWallet(new MockProvider({ accounts: [ACCOUNT_B] }), COINBASE);
