@@ -8,6 +8,13 @@ import { WINDMILL_EXCHANGE_ABI, ERC20_ABI, SUPPORTED_CHAINS, DEFAULT_CHAIN_ID } 
 // We use the browser's built-in fetch + window.ethereum for calls
 // to keep the frontend lightweight without bundling ethers.
 
+interface ContractWriteResult {
+  txHash: string | null;
+  error: string | null;
+  failureStage?: 'prepare' | 'send';
+  errorCode?: number | string;
+}
+
 interface ContractCallResult {
   data: unknown;
   error: string | null;
@@ -128,17 +135,18 @@ export function useContract() {
       args: unknown[] = [],
       value?: string,
       expected?: WalletSession | null
-    ): Promise<{ txHash: string | null; error: string | null }> => {
+    ): Promise<ContractWriteResult> => {
       const session = currentSession(expected);
       if (!session && expected) {
-        return { txHash: null, error: SESSION_CHANGED_ERROR };
+        return { txHash: null, failureStage: 'prepare', error: SESSION_CHANGED_ERROR };
       }
       const activeContractAddress = session ? SUPPORTED_CHAINS[session.chainId]?.contractAddress || null : null;
 
       if (!session || !activeContractAddress) {
-        return { txHash: null, error: 'Wallet not connected or no contract address' };
+        return { txHash: null, failureStage: 'prepare', error: 'Wallet not connected or no contract address' };
       }
 
+      let failureStage: 'prepare' | 'send' = 'prepare';
       try {
         const { Interface } = await import('ethers');
         const iface = new Interface(WINDMILL_EXCHANGE_ABI);
@@ -153,6 +161,7 @@ export function useContract() {
           txParams.value = value;
         }
 
+        failureStage = 'send';
         const txHash = (await session.provider.request({
           method: 'eth_sendTransaction',
           params: [txParams],
@@ -160,7 +169,8 @@ export function useContract() {
 
         return { txHash, error: null };
       } catch (err) {
-        return { txHash: null, error: (err as Error).message };
+        const cause = err as { message?: string; code?: number | string } | null;
+        return { txHash: null, error: cause?.message ?? String(err), failureStage, errorCode: cause?.code };
       }
     },
     [currentSession]

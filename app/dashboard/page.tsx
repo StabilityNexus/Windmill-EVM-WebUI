@@ -106,6 +106,20 @@ function formatOrderPrice(order: Order, value: number): string {
   )}`;
 }
 
+type MatchRecovery = { status: 'retryable' } | { status: 'unknown'; txHash: string | null };
+
+const matchLabels = {
+  failed: 'Match attempt failed',
+  unknown: 'Transaction outcome unknown',
+  automatic: 'Auto-executing match strictly on-chain',
+  retry: 'Retry Match',
+  retryFor: (buy: number, sell: number) => `Retry match for Buy #${buy} and Sell #${sell}`,
+  checkTransaction: 'Check transaction status before retrying',
+  checkWallet: 'Check your wallet activity to verify whether the transaction was sent.',
+  showAll: 'Show all matches',
+  showLess: 'Show fewer matches',
+};
+
 export default function DashboardPage() {
   const { chainId } = useWallet();
   const contract = useContract();
@@ -183,6 +197,17 @@ function DashboardPageContent({
   // ── Auto-Match Engine State ────────────────────────────────────────
   // Auto-match is permanently and strictly active
   const [matchingPairKeys, setMatchingPairKeys] = useState<Set<string>>(new Set());
+  const [showAllMatches, setShowAllMatches] = useState(false);
+  // Missing orders in a partial RPC snapshot must never authorize another send.
+  const recoveryRef = useRef(new Map<string, MatchRecovery>());
+  const [recoveries, setRecoveries] = useState(recoveryRef.current);
+  const updateRecovery = useCallback((key: string, recovery: MatchRecovery | null) => {
+    const next = new Map(recoveryRef.current);
+    if (recovery) next.set(key, recovery);
+    else next.delete(key);
+    recoveryRef.current = next;
+    setRecoveries(next);
+  }, []);
   const inFlightMatchesRef = useRef<Set<string>>(new Set());
   const ordersRef = useRef<Order[]>(orders);
   const deploymentIdRef = useRef<string | null>(deploymentId);
@@ -855,7 +880,7 @@ function DashboardPageContent({
       }
 
       const pairKey = `${buyOrderId}-${sellOrderId}`;
-      if (inFlightMatchesRef.current.has(pairKey)) return;
+      if (inFlightMatchesRef.current.has(pairKey) || recoveryRef.current.has(pairKey)) return;
 
       // The wallet fallback below must use the wallet that was active when the match started.
       const session = captureSession();
@@ -894,11 +919,17 @@ function DashboardPageContent({
 
         // 2. If backend settlement didn't execute and user wallet is connected, fallback to wallet contract call
         if (!matchedSuccess && isConnected && isReady && session) {
+          let submittedHash: string | null = null;
           try {
             const deadline = Math.floor(Date.now() / 1000) + 3600;
-            const { txHash, error } = await writeContract('matchOrders', [buyOrderId, sellOrderId, deadline], undefined, session);
+            const { txHash, error, failureStage, errorCode } = await writeContract(
+              'matchOrders', [buyOrderId, sellOrderId, deadline], undefined, session
+            );
+            submittedHash = txHash;
 
             if (error || !txHash) {
+              const safeToRetry = !txHash && (failureStage === 'prepare' || String(errorCode) === '4001');
+              updateRecovery(pairKey, safeToRetry ? { status: 'retryable' } : { status: 'unknown', txHash });
               setTxStatus(`Match transaction error: ${error ?? 'No transaction hash returned'}`);
             } else {
               setTxStatus(`Match submitted. Waiting for confirmation... Tx: ${txHash.slice(0, 10)}...`);
@@ -907,11 +938,15 @@ function DashboardPageContent({
                 matchedSuccess = true;
                 setTxStatus(`Orders matched on-chain! Tx: ${txHash.slice(0, 10)}... (0.1% keeper fee earned)`);
               } else {
+                updateRecovery(pairKey, confirmation.status === 'reverted'
+                  ? { status: 'retryable' }
+                  : { status: 'unknown', txHash });
                 setTxStatus(`Match not confirmed: ${confirmation.error}. Tx: ${txHash.slice(0, 10)}...`);
               }
               await fetchOnChainData();
             }
           } catch (walletErr) {
+            if (!matchedSuccess) updateRecovery(pairKey, { status: 'unknown', txHash: submittedHash });
             setTxStatus(`Match execution failed: ${(walletErr as Error).message}`);
           }
         }
@@ -925,7 +960,7 @@ function DashboardPageContent({
         setTimeout(() => setTxStatus(null), 6000);
       }
     },
-    [contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, captureSession, writeContract, waitForReceipt, fetchOnChainData]
+    [updateRecovery, contractAddress, rpcUrl, isConnected, isReady, keeperApiAvailable, captureSession, writeContract, waitForReceipt, fetchOnChainData]
   );
 
   // ── Automatic Matching Loop for Crossing Opportunities (Strictly Autonomous) ──
@@ -936,12 +971,20 @@ function DashboardPageContent({
 
     for (const { buy, sell } of matchablePairs) {
       const pairKey = `${buy.id}-${sell.id}`;
-      if (!inFlightMatchesRef.current.has(pairKey)) {
+      if (!inFlightMatchesRef.current.has(pairKey) && !recoveryRef.current.has(pairKey)) {
         handleExecuteMatch(buy.id, sell.id);
         break; // Match one pair at a time to prevent nonce collisions
       }
     }
   }, [matchablePairs, isPaused, isSubmitting, handleExecuteMatch, deploymentId]);
+
+  const retryMatch = (buyOrderId: number, sellOrderId: number) => {
+    const pairKey = `${buyOrderId}-${sellOrderId}`;
+    if (isSubmitting || isPaused || recoveryRef.current.get(pairKey)?.status !== 'retryable') return;
+    updateRecovery(pairKey, null);
+    inFlightMatchesRef.current.delete(pairKey);
+    void handleExecuteMatch(buyOrderId, sellOrderId);
+  };
 
   // ── Price Curve SVG Mini-renderer ─────────────────────────────────
   const renderPriceCurve = (order: Order) => {
@@ -1349,9 +1392,12 @@ function DashboardPageContent({
                 </div>
 
                 <div className="flex flex-col gap-3">
-                  {matchablePairs.slice(0, 5).map(({ buy, sell }) => {
+                  {(showAllMatches ? matchablePairs : matchablePairs.slice(0, 5)).map(({ buy, sell }) => {
                     const pairKey = `${buy.id}-${sell.id}`;
                     const isMatchingThis = matchingPairKeys.has(pairKey);
+                    const recovery = recoveries.get(pairKey);
+                    const canRetry = recovery?.status === 'retryable';
+                    const unconfirmedTx = recovery?.status === 'unknown' ? recovery.txHash : null;
 
                     return (
                       <div
@@ -1365,7 +1411,7 @@ function DashboardPageContent({
                           <div className="text-[10px] text-neutral-500 mt-0.5 flex items-center gap-1.5">
                             <span>Cross condition satisfied: Buy Price &ge; Sell Price</span>
                             <span className="inline-flex items-center text-emerald-600 dark:text-emerald-400 font-semibold">
-                              • Auto-executing match strictly on-chain
+                              &bull; {canRetry ? matchLabels.failed : recovery ? matchLabels.unknown : matchLabels.automatic}
                             </span>
                           </div>
                         </div>
@@ -1375,6 +1421,28 @@ function DashboardPageContent({
                             <span className="px-4 py-2 rounded-full bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5">
                               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                               Executing Match On-Chain...
+                            </span>
+                          ) : canRetry ? (
+                            <button
+                              type="button"
+                              aria-label={matchLabels.retryFor(buy.id, sell.id)}
+                              disabled={isSubmitting || isPaused}
+                              onClick={() => retryMatch(buy.id, sell.id)}
+                              className="px-4 py-2 rounded-full bg-emerald-600 text-white font-bold text-xs disabled:opacity-50 cursor-pointer"
+                            >
+                              {matchLabels.retry}
+                            </button>
+                          ) : unconfirmedTx ? (
+                            <span className="px-4 py-2 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold text-xs">
+                              {matchLabels.checkTransaction}: {chainId ? (
+                                <a href={getExplorerTxUrl(chainId, unconfirmedTx)} target="_blank" rel="noopener noreferrer" className="underline">
+                                  {unconfirmedTx.slice(0, 10)}…
+                                </a>
+                              ) : unconfirmedTx}
+                            </span>
+                          ) : recovery ? (
+                            <span className="max-w-xs text-xs text-amber-700 dark:text-amber-300">
+                              {matchLabels.checkWallet}
                             </span>
                           ) : (
                             <span className="px-4 py-2 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5">
@@ -1386,6 +1454,16 @@ function DashboardPageContent({
                       </div>
                     );
                   })}
+                  {matchablePairs.length > 5 && (
+                    <button
+                      type="button"
+                      aria-expanded={showAllMatches}
+                      onClick={() => setShowAllMatches((expanded) => !expanded)}
+                      className="text-xs font-semibold underline"
+                    >
+                      {showAllMatches ? matchLabels.showLess : matchLabels.showAll}
+                    </button>
+                  )}
                 </div>
               </div>
             )}
